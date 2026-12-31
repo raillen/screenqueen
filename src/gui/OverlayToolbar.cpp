@@ -245,7 +245,7 @@ public:
         font.setWeight(primary ? QFont::DemiBold : QFont::Medium);
         setFont(font);
         const QFontMetrics metrics(font);
-        const int horizontalPadding = primary ? 11 : 9;
+        const int horizontalPadding = primary ? 9 : 7;
         const int contentWidth = 14 + 5 + metrics.horizontalAdvance(text) + horizontalPadding * 2;
         setFixedSize(contentWidth, 30);
     }
