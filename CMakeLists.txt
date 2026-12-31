@@ -76,4 +76,5 @@ add_executable(screenqueen_gui_tests
 
 target_link_libraries(screenqueen_gui_tests PRIVATE screenqueen_gui Qt6::Test)
 add_test(NAME screenqueen_gui_tests COMMAND screenqueen_gui_tests)
-set_tests_properties(screenqueen_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+set_tests_properties(screenqueen_tests PROPERTIES TIMEOUT 90)
+set_tests_properties(screenqueen_gui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 90)

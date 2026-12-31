@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QLayout>
 #include <QLabel>
@@ -32,6 +33,7 @@
 #include <QTextEdit>
 #include <QToolBar>
 #include <QToolButton>
+#include <QTimer>
 #include <QtTest>
 
 #include <cmath>
@@ -78,6 +80,21 @@ private slots:
 };
 
 namespace {
+class AutoCloseDialogsFilter : public QObject {
+public:
+    using QObject::QObject;
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Show) {
+            if (auto* box = qobject_cast<QMessageBox*>(watched)) {
+                QTimer::singleShot(0, box, &QDialog::reject);
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
+
 
 QImage makeWhiteImage(int width, int height)
 {
@@ -1992,5 +2009,13 @@ void GuiTests::compositeRowsExposeBuddiesAndEscapeEditableTooltips()
     QVERIFY(!regionButton->toolTip().contains(QStringLiteral("<i>")));
 }
 
-QTEST_MAIN(GuiTests)
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.installEventFilter(new AutoCloseDialogsFilter(&app));
+    GuiTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
+
 #include "test_gui.moc"
