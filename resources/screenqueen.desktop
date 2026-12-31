@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ScreenQueen
+Comment=Captura de tela com anotações para o niri
+Exec=screenqueen window
+Icon=screenqueen
+Terminal=false
+Categories=Graphics;Utility;
+Keywords=screenshot;capture;niri;annotation;captura;
