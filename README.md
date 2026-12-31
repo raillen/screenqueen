@@ -36,7 +36,25 @@ Ou baixe direto da [Release v0.2.0-beta.1](https://github.com/raillen/screenquee
 - **Arch Linux**: `screenqueen-0.2.0_beta.1-1-x86_64.pkg.tar.zst` (`sudo pacman -U ./screenqueen-*.pkg.tar.zst`)
 - **Flatpak**: `io.github.raillen.screenqueen.flatpak` (`flatpak install --user ./io.github.raillen.screenqueen.flatpak`) — note que por isolamento de sandbox o Flatpak é indicado para abrir/editar imagens e usar portais; no niri, `.deb`, pacote Arch ou AppImage têm acesso direto a `niri`, `grim` e `slurp`.
 
-Planos para outras Desktop Environments e sistemas: [`docs/PLANO_PORTABILIDADE.md`](docs/PLANO_PORTABILIDADE.md).
+## Suporte a outras Desktop Environments e plataformas
+
+Desde a beta `v0.2.0-beta.2` o ScreenQueen detecta o ambiente automaticamente, **mantendo o caminho do niri 100% preservado** (niri tem prioridade máxima na detecção):
+
+| Ambiente | Captura | Atalhos globais |
+| --- | --- | --- |
+| **niri** | `grim` + `slurp` + `niri msg` (original, intocado) | `config.kdl` KDL com backup e reload |
+| **Sway** | `grim` + `slurp` (identidade de monitor via `swaymsg`) | `~/.config/sway/config` (`bindsym`, com backup e `swaymsg reload`) |
+| **Hyprland** | `grim` + `slurp` (janela/monitor via `hyprctl`) | `~/.config/hypr/hyprland.conf` (`bind =`, com backup e `hyprctl reload`) |
+| **GNOME** | XDG Portal Screenshot via D-Bus | `gsettings custom-keybindings` (`org.gnome.settings-daemon`) |
+| **KDE Plasma** | XDG Portal Screenshot via D-Bus (X11: `QScreen::grabWindow`) | Manual via instruções no app |
+| **COSMIC** | XDG Portal Screenshot (X11: `QScreen::grabWindow`) | Manual via instruções no app |
+| **X11 (XFCE, i3, Cinnamon)** | `QScreen::grabWindow` nativo do Qt | Manual via instruções no app |
+| **macOS** | `screencapture` nativo (`-i` seleção, `-w` janela) | Atalhos do Sistema macOS (manual, por segurança do macOS) |
+| **Windows** | Captura de tela/janela via `System.Drawing` / GDI | Manual via instruções no app |
+
+Variável de ambiente opcional para forçar um backend de captura: `SCREENQUEEN_BACKEND=wlr|portal|x11`.
+
+Planos, detalhes técnicos e limitações de cada adaptador: [`docs/PLANO_PORTABILIDADE.md`](docs/PLANO_PORTABILIDADE.md).
 
 ## Sumário
 

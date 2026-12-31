@@ -1,5 +1,10 @@
 # Plano de portabilidade: outras Desktop Environments e plataformas
 
+> **Status (implementado em v0.2.0-beta.2):**
+> - **Implementado e testado localmente:** detecção automática de DE e backend (`DesktopEnvironment`), clientes de sessão Sway/Hyprland (`CompositorClient`), backends de captura (`grim`/`slurp` em wlroots, **XDG Portal D-Bus** em GNOME/KDE/COSMIC, **QScreen::grabWindow** em X11, **`screencapture`** no macOS e **PowerShell/System.Drawing** no Windows), atalhos automáticos para **niri (KDL)**, **Sway (`bindsym`)**, **Hyprland (`bind =`)** e **GNOME (`gsettings custom-keybindings`)**, autostart nativo (`.desktop` no Linux, `LaunchAgents` no macOS, Registry `Run` no Windows), clipboard (só usa `wl-copy` em Wayland), notificações (`notify-send`/`osascript`).
+> - **O caminho do niri não mudou:** todos os testes originais passaram sem alteração de código de teste do niri; o niri continua tendo prioridade máxima na detecção e usa o mesmo `ShortcutInstaller`, `NiriClient` e `CaptureService` via `grim`/`slurp`.
+> - **Em validação via CI multiplataforma:** compilação, testes e pacotes nativos no macOS (`.dmg` via `macdeployqt`) e Windows (`.zip` portátil via `windeployqt`) em runners reais do GitHub Actions.
+
 **Objetivo:** permitir rodar o ScreenQueen em GNOME, KDE Plasma, Hyprland, Sway, COSMIC, X11, macOS e Windows **sem alterar nem degradar o caminho atual no niri**.
 
 **Regra de ouro:** o caminho `niri` continua sendo o comportamento padrão quando o niri está presente. Toda generalização entra por **adaptadores escolhidos em tempo de execução**, com testes garantindo que, no niri, nada muda.
