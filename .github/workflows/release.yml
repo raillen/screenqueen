@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão (ex: 0.2.0-beta.2)'
+        required: true
+        default: '0.2.0-beta.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          V=${{ inputs.version }}
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "arch_ver=$(echo $V | tr '-' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ zstd desktop-file-utils \
+            qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-svg-dev qt6-wayland \
+            grim slurp wl-clipboard libnotify-bin flatpak flatpak-builder
+
+      - name: Configure and build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+
+      - name: Download appimagetool
+        run: |
+          mkdir -p /tmp/aitool && cd /tmp/aitool
+          curl -fL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          # Extract to avoid FUSE requirement on GitHub runners
+          ./appimagetool --appimage-extract
+          echo "APPIMAGETOOL=/tmp/aitool/squashfs-root/AppRun" >> "$GITHUB_ENV"
+
+      - name: Build packages (.deb, AppImage, Flatpak)
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          bash packaging/build-packages.sh build dist "$VERSION"
+          # Build Arch package cleanly with makepkg inside a real Arch Linux container
+          docker run --rm -v "$GITHUB_WORKSPACE:/ws" archlinux:latest bash -c "
+            set -e
+            pacman -Sy --noconfirm --needed archlinux-keyring
+            pacman -S --noconfirm --needed base-devel cmake ninja qt6-base qt6-svg qt6-wayland grim slurp wl-clipboard zstd
+            mkdir -p /build
+            tar --exclude=./build --exclude=./.git --exclude=./dist -czf /build/screenqueen-${{ steps.ver.outputs.arch_ver }}.tar.gz -C /ws .
+            cp /ws/packaging/arch/PKGBUILD /build/PKGBUILD
+            sed -i 's/^pkgver=.*/pkgver=${{ steps.ver.outputs.arch_ver }}/' /build/PKGBUILD
+            chown -R nobody:nobody /build
+            su -s /bin/bash nobody -c 'cd /build && makepkg -f --noconfirm --nodeps'
+            cp /build/screenqueen-*.pkg.tar.zst /ws/dist/
+          "
+          (cd dist && sha256sum * > SHA256SUMS)
+
+      - name: Prepare release tag
+        id: tag
+        run: echo "tag=v${{ steps.ver.outputs.version }}" >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          gh release create "$TAG" \
+            dist/* install.sh \
+            --repo "${{ github.repository }}" \
+            --title "ScreenQueen $TAG (Beta)" \
+            --notes "Beta do ScreenQueen: captura de tela com anotações para niri + Wayland.\n\n### Instalação em um comando\n\`\`\`bash\ncurl -fsSL https://github.com/${{ github.repository }}/releases/download/$TAG/install.sh | bash\`\`\`\n\nFormatos incluídos: \`.deb\` (Ubuntu/Debian), \`.AppImage\`, \`.flatpak\` e \`.pkg.tar.zst\` (Arch)." \
+            --prerelease || gh release upload "$TAG" dist/* install.sh --repo "${{ github.repository }}" --clobber

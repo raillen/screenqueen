@@ -21,6 +21,23 @@ Captura de tela para **niri + Wayland** com seleção interativa em tela cheia, 
 
 </div>
 
+## Instalação rápida (Beta)
+
+Instalação com **um único comando** (detecta Arch/pacman, Debian/Ubuntu/apt, Flatpak ou AppImage automaticamente):
+
+```bash
+curl -fsSL https://github.com/raillen/screenqueen/releases/download/v0.2.0-beta.1/install.sh | bash
+```
+
+Ou baixe direto da [Release v0.2.0-beta.1](https://github.com/raillen/screenqueen/releases/tag/v0.2.0-beta.1):
+
+- **Ubuntu / Debian 24.04+**: `screenqueen_0.2.0-beta.1_amd64.deb` (`sudo apt install ./screenqueen_0.2.0-beta.1_amd64.deb`)
+- **AppImage (qualquer distro)**: `ScreenQueen-0.2.0-beta.1-x86_64.AppImage` (`chmod +x` e executar)
+- **Arch Linux**: `screenqueen-0.2.0_beta.1-1-x86_64.pkg.tar.zst` (`sudo pacman -U ./screenqueen-*.pkg.tar.zst`)
+- **Flatpak**: `io.github.raillen.screenqueen.flatpak` (`flatpak install --user ./io.github.raillen.screenqueen.flatpak`) — note que por isolamento de sandbox o Flatpak é indicado para abrir/editar imagens e usar portais; no niri, `.deb`, pacote Arch ou AppImage têm acesso direto a `niri`, `grim` e `slurp`.
+
+Planos para outras Desktop Environments e sistemas: [`docs/PLANO_PORTABILIDADE.md`](docs/PLANO_PORTABILIDADE.md).
+
 ## Sumário
 
 - [Visão geral](#visão-geral)
