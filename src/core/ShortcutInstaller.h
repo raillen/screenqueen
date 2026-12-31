@@ -14,9 +14,14 @@ struct ShortcutInstallResult {
 
 class ShortcutInstaller {
 public:
+    // install/remove roteiam automaticamente para o DE detectado. Os métodos installInNiri/
+    // removeInNiri (e installSystemDefault) mantêm o comportamento do niri puro para testes e CLI.
     static ShortcutInstallResult install(const ShortcutBindings& bindings, const QString& executablePath,
                                          const QString& configurationPath = QString());
     static ShortcutInstallResult remove(const QString& configurationPath = QString());
+    static ShortcutInstallResult installInNiri(const ShortcutBindings& bindings, const QString& executablePath,
+                                               const QString& configurationPath = QString());
+    static ShortcutInstallResult removeInNiri(const QString& configurationPath = QString());
 
     static ShortcutInstallResult installSystemDefault(const QString& executablePath,
                                                       const QString& configurationPath = QString());

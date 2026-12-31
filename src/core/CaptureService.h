@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/NiriClient.h"
+#include "core/DesktopEnvironment.h"
 
 #include <QImage>
 #include <QRect>
@@ -53,7 +54,9 @@ struct CaptureOutcome {
 
 class CaptureService {
 public:
-    explicit CaptureService(const NiriClient* niriClient);
+    explicit CaptureService(const NiriClient* niriClient, CaptureBackendKind backendOverride = CaptureBackendKind::Auto);
+
+    CaptureBackendKind backend() const;
 
     CaptureOutcome capture(const CaptureOptions& options) const;
     CaptureOutcome captureFocusedOrFullScreen(bool includeCursor) const;
@@ -64,7 +67,8 @@ public:
     // Seleciona a área de rolagem via slurp e captura em laço até parar de rolar (constrói imagem longa).
     CaptureOutcome captureScrollingRegion(bool includeCursor, const std::function<bool()>& shouldCancel = std::function<bool()>()) const;
 
-    // Captura retangular direta via grim para uma geometria conhecida.
+    // Captura retangular direta (usa grim em wlroots e o backend ativo nas demais DEs).
+    static QImage grabRectangle(const QRect& region, bool includeCursor = false, CaptureBackendKind backendKind = CaptureBackendKind::Auto);
     static QImage grabRectangleWithGrim(const QRect& region, bool includeCursor = false);
 
 private:
@@ -77,5 +81,12 @@ private:
     CaptureOutcome runInteractiveSelection(bool selectOutput) const;
     CaptureOutcome captureWithGrim(const QStringList& arguments, const QString& description) const;
 
+    bool usesWlrGrim() const;
+    bool usesPortal() const;
+    bool isMacOrWindows() const;
+    std::optional<QString> focusedOutputForCurrentSession(QString* errorMessage) const;
+    QImage grabRegionWithActiveBackend(const QRect& region, bool includeCursor) const;
+
     const NiriClient* m_niriClient;
+    CaptureBackendKind m_backendOverride = CaptureBackendKind::Auto;
 };

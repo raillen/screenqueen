@@ -17,11 +17,18 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets DBus Test)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets)
+if (UNIX AND NOT APPLE)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS DBus)
+endif()
 
 add_library(screenqueen_core STATIC
     src/core/ApplicationSettings.cpp
     src/core/DesktopIntegration.cpp
+    src/core/DesktopEnvironment.cpp
+    src/core/CompositorClient.cpp
+    src/core/PlatformCapture.cpp
+    src/core/PlatformShortcuts.cpp
     src/core/FileNaming.cpp
     src/core/ImageFileWriter.cpp
     src/core/ImageStyling.cpp
@@ -36,7 +43,11 @@ add_library(screenqueen_core STATIC
 )
 
 target_include_directories(screenqueen_core PUBLIC src)
-target_link_libraries(screenqueen_core PUBLIC Qt6::Core Qt6::Gui Qt6::DBus)
+target_link_libraries(screenqueen_core PUBLIC Qt6::Core Qt6::Gui)
+if (TARGET Qt6::DBus)
+    target_link_libraries(screenqueen_core PUBLIC Qt6::DBus)
+endif()
+find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
 
 add_library(screenqueen_gui STATIC
     src/gui/AnnotationCanvas.cpp
@@ -55,10 +66,26 @@ add_library(screenqueen_gui STATIC
 
 target_link_libraries(screenqueen_gui PUBLIC screenqueen_core Qt6::Widgets)
 
-add_executable(screenqueen
-    src/main.cpp
-    resources/resources.qrc
-)
+if (WIN32)
+    add_executable(screenqueen WIN32
+        src/main.cpp
+        resources/resources.qrc
+    )
+elseif (APPLE)
+    add_executable(screenqueen MACOSX_BUNDLE
+        src/main.cpp
+        resources/resources.qrc
+    )
+    set_target_properties(screenqueen PROPERTIES
+        MACOSX_BUNDLE_BUNDLE_NAME "ScreenQueen"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "io.github.raillen.screenqueen"
+    )
+else()
+    add_executable(screenqueen
+        src/main.cpp
+        resources/resources.qrc
+    )
+endif()
 
 target_link_libraries(screenqueen PRIVATE screenqueen_gui)
 

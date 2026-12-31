@@ -1,4 +1,5 @@
 #include "core/DesktopIntegration.h"
+#include "core/DesktopEnvironment.h"
 #include "core/I18n.h"
 
 #include "core/ProcessRunner.h"
@@ -11,6 +12,7 @@
 #include <QGuiApplication>
 #include <QProcess>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 
 namespace {
@@ -52,6 +54,35 @@ QString DesktopIntegration::buildAutostartEntry(const QString& executablePath)
 
 bool DesktopIntegration::setAutostartEnabled(bool enabled, const QString& executablePath, QString* errorMessage)
 {
+#if defined(Q_OS_WIN)
+    Q_UNUSED(errorMessage)
+    QSettings runKey(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"), QSettings::NativeFormat);
+    if (enabled) {
+        runKey.setValue(QStringLiteral("ScreenQueen"), QStringLiteral("\"%1\" tray --autostart").arg(executablePath));
+    } else {
+        runKey.remove(QStringLiteral("ScreenQueen"));
+    }
+    return true;
+#elif defined(Q_OS_MACOS)
+    const QString launchAgents = QDir::homePath() + QStringLiteral("/Library/LaunchAgents/io.github.raillen.screenqueen.plist");
+    if (!enabled) {
+        if (QFile::exists(launchAgents)) {
+            QFile::remove(launchAgents);
+        }
+        return true;
+    }
+    QDir().mkpath(QFileInfo(launchAgents).absolutePath());
+    QFile file(launchAgents);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (errorMessage != nullptr) *errorMessage = file.errorString();
+        return false;
+    }
+    file.write(QStringLiteral("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                              "<plist version=\"1.0\"><dict><key>Label</key><string>io.github.raillen.screenqueen</string><key>ProgramArguments</key><array><string>%1</string><string>tray</string><string>--autostart</string></array></dict></plist>\n")
+                   .arg(executablePath).toUtf8());
+    file.close();
+    return true;
+#else
     const QString path = autostartFilePath();
     if (!enabled) {
         if (QFile::exists(path) && !QFile::remove(path)) {
@@ -79,6 +110,7 @@ bool DesktopIntegration::setAutostartEnabled(bool enabled, const QString& execut
         return false;
     }
     return true;
+#endif
 }
 
 bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* errorMessage)
@@ -101,7 +133,8 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
     }
     buffer.close();
 
-    const QString wlCopy = ProcessRunner::findExecutable(QStringLiteral("wl-copy"));
+    const QString wlCopy = DesktopEnvironment::prefersWlCopy()
+        ? ProcessRunner::findExecutable(QStringLiteral("wl-copy")) : QString();
     if (!wlCopy.isEmpty()) {
         const ProcessResult copyResult = ProcessRunner::runWithStandardInput(
             wlCopy, {QStringLiteral("--type"), QStringLiteral("image/png")}, png, 6000);
@@ -133,7 +166,22 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
 
 void DesktopIntegration::notify(const QString& title, const QString& message)
 {
-    const QString notifySend = ProcessRunner::findExecutable(QStringLiteral("notify-send"));
+    if (DesktopEnvironment::platformName() == QStringLiteral("macos")) {
+        QString safeTitle = title;
+        QString safeBody = message;
+        safeTitle.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        safeBody.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+        const QString osascript = ProcessRunner::findExecutable(QStringLiteral("osascript"));
+        if (!osascript.isEmpty()) {
+            QProcess::startDetached(osascript, {
+                QStringLiteral("-e"),
+                QStringLiteral("display notification \"%1\" with title \"%2\"").arg(safeBody, safeTitle),
+            });
+        }
+        return;
+    }
+    const QString notifySend = DesktopEnvironment::platformName() == QStringLiteral("linux")
+        ? ProcessRunner::findExecutable(QStringLiteral("notify-send")) : QString();
     if (notifySend.isEmpty()) {
         return;
     }

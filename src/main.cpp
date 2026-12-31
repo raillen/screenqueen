@@ -5,6 +5,8 @@
 #include "core/FileNaming.h"
 #include "core/ImageFileWriter.h"
 #include "core/NiriClient.h"
+#include "core/DesktopEnvironment.h"
+#include "core/PlatformCapture.h"
 #include "gui/ControlWindow.h"
 #include "gui/EditorWindow.h"
 #include "gui/SaveFileDialog.h"
@@ -16,6 +18,7 @@
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QCursor>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QIcon>
@@ -132,12 +135,29 @@ int runSelectionOverlay(const QImage& image, const ApplicationSettings& settings
 int runScrollingCapture(QApplication& application, const ApplicationSettings& settings,
                         bool openEditor)
 {
-    // 1. Seleciona a área de rolagem via slurp (some totalmente antes de iniciar o polling).
-    const ProcessResult sel = ProcessRunner::run(QStringLiteral("slurp"), {}, 60000);
-    if (!sel.succeeded()) {
-        return 0;
+    // 1. Seleciona a área de rolagem via slurp (ou overlay próprio quando slurp não existe).
+    QRect selectedRegion;
+    const QString slurpBin = ProcessRunner::findExecutable(QStringLiteral("slurp"));
+    if (!slurpBin.isEmpty()) {
+        const ProcessResult sel = ProcessRunner::run(slurpBin, {}, 60000);
+        if (!sel.succeeded()) {
+            return 0;
+        }
+        const std::optional<QRect> parsed = SelectionParsing::parseRegion(QString::fromUtf8(sel.standardOutput).trimmed());
+        if (!parsed.has_value()) {
+            return 0;
+        }
+        selectedRegion = parsed.value();
+    } else {
+        const PlatformCaptureResult full = PlatformCapture::grabVirtualDesktop();
+        if (!full.success || full.image.isNull()) {
+            showError(I18n::text("capture.captureFailed"), full.error);
+            return 1;
+        }
+        // Sem slurp disponível, usa toda a área virtual como região de rolagem.
+        selectedRegion = full.image.rect();
     }
-    const std::optional<QRect> region = SelectionParsing::parseRegion(QString::fromUtf8(sel.standardOutput).trimmed());
+    const std::optional<QRect> region = selectedRegion;
     if (!region.has_value() || region->width() < 16 || region->height() < 16) {
         return 0;
     }
@@ -159,7 +179,7 @@ int runScrollingCapture(QApplication& application, const ApplicationSettings& se
     QTimer pump;
     pump.setInterval(110);
 
-    QImage stitched = CaptureService::grabRectangleWithGrim(region.value(), settings.includeCursor);
+    QImage stitched = CaptureService::grabRectangle(region.value(), settings.includeCursor);
     if (stitched.isNull()) {
         indicator.close();
         showError(I18n::text("capture.captureFailed"), I18n::text("msg.grimNoImage"));
@@ -182,7 +202,7 @@ int runScrollingCapture(QApplication& application, const ApplicationSettings& se
         loop.exec();
         if (stopRequested) break;
 
-        QImage frame = CaptureService::grabRectangleWithGrim(region.value(), settings.includeCursor);
+        QImage frame = CaptureService::grabRectangle(region.value(), settings.includeCursor);
         if (frame.isNull()) {
             continue;
         }
@@ -465,7 +485,14 @@ int main(int argc, char** argv)
         }
 
         if (options.mode == CaptureMode::Freeze) {
-            return runSelectionOverlay(result.image, settings, result.image.rect(), copyAllowed, QGuiApplication::primaryScreen(), &application);
+            QScreen* targetScreen = findScreenByName(options.outputName.value_or(QString()));
+            if (targetScreen == nullptr) {
+                targetScreen = QGuiApplication::screenAt(QCursor::pos());
+            }
+            if (targetScreen == nullptr) {
+                targetScreen = QGuiApplication::primaryScreen();
+            }
+            return runSelectionOverlay(result.image, settings, result.image.rect(), copyAllowed, targetScreen, &application);
         }
         const bool directStitchedResult = options.mode == CaptureMode::Scrolling;
         if (!openEditor || directStitchedResult) {

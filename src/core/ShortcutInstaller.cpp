@@ -1,5 +1,7 @@
 #include "core/ShortcutInstaller.h"
+#include "core/DesktopEnvironment.h"
 #include "core/I18n.h"
+#include "core/PlatformShortcuts.h"
 
 #include "core/ProcessRunner.h"
 
@@ -9,8 +11,53 @@
 #include <QFileInfo>
 #include <QSaveFile>
 
+namespace {
+ShortcutInstallResult toShortcutResult(const PlatformShortcutResult& platformResult)
+{
+    ShortcutInstallResult result;
+    result.success = platformResult.success;
+    result.message = platformResult.message;
+    result.backupPath = platformResult.backupPath;
+    return result;
+}
+} // namespace
+
 ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& bindings, const QString& executablePath,
                                                  const QString& configurationPath)
+{
+    if (configurationPath.isEmpty()) {
+        const ShortcutDesktopKind kind = DesktopEnvironment::detectShortcutDesktop();
+        if (kind != ShortcutDesktopKind::Niri) {
+            if (kind == ShortcutDesktopKind::Unsupported) {
+                ShortcutInstallResult manual;
+                manual.success = false;
+                manual.message = PlatformShortcuts::manualInstructions();
+                return manual;
+            }
+            return toShortcutResult(PlatformShortcuts::install(bindings, executablePath));
+        }
+    }
+    return installInNiri(bindings, executablePath, configurationPath);
+}
+
+ShortcutInstallResult ShortcutInstaller::remove(const QString& configurationPath)
+{
+    if (configurationPath.isEmpty()) {
+        const ShortcutDesktopKind kind = DesktopEnvironment::detectShortcutDesktop();
+        if (kind != ShortcutDesktopKind::Niri) {
+            if (kind == ShortcutDesktopKind::Unsupported) {
+                ShortcutInstallResult manual;
+                manual.message = PlatformShortcuts::manualInstructions();
+                return manual;
+            }
+            return toShortcutResult(PlatformShortcuts::remove());
+        }
+    }
+    return removeInNiri(configurationPath);
+}
+
+ShortcutInstallResult ShortcutInstaller::installInNiri(const ShortcutBindings& bindings, const QString& executablePath,
+                                                       const QString& configurationPath)
 {
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);
@@ -82,7 +129,7 @@ ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& binding
     return result;
 }
 
-ShortcutInstallResult ShortcutInstaller::remove(const QString& configurationPath)
+ShortcutInstallResult ShortcutInstaller::removeInNiri(const QString& configurationPath)
 {
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);

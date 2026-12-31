@@ -1,5 +1,9 @@
 #include "core/ApplicationSettings.h"
 #include "core/CaptureService.h"
+#include "core/CompositorClient.h"
+#include "core/DesktopEnvironment.h"
+#include "core/PlatformCapture.h"
+#include "core/PlatformShortcuts.h"
 #include "core/DesktopIntegration.h"
 #include "core/FileNaming.h"
 #include "core/ImageFileWriter.h"
@@ -61,6 +65,12 @@ private slots:
     void rejectsOptionLikeOutputNames();
     void processResultChecksFullSuccess();
     void resolvesSaveDirectoryPaths();
+    void detectsDesktopKindAndBackendWithoutChangingNiri();
+    void parsesHyprlandAndSwaySessionJson();
+    void buildsAndAppliesSwayHyprlandAndGnomeShortcuts();
+    void installsAndRemovesShortcutsInSwayAndHyprlandConfigs();
+    void routesShortcutInstallerOnlyInNonNiri();
+    void cropsImagesAndBuildsPortalRequestPaths();
 
 };
 
@@ -1078,6 +1088,255 @@ void CoreTests::savesAndLoadsCustomAestheticPresets()
     QVERIFY(AestheticRenderer::loadUserPresets(dir.path()).isEmpty());
 }
 
+
+void CoreTests::detectsDesktopKindAndBackendWithoutChangingNiri()
+{
+    QProcessEnvironment env;
+    env.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("niri"));
+    env.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-1"));
+    env.insert(QStringLiteral("NIRI_SOCKET"), QStringLiteral("/run/user/1000/niri.wayland-1.sock"));
+    QCOMPARE(DesktopEnvironment::detectKind(env, QStringLiteral("linux")), DesktopKind::Niri);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(env, QStringLiteral("linux")), CaptureBackendKind::WlrGrim);
+    QCOMPARE(DesktopEnvironment::shortcutDesktopFor(DesktopKind::Niri), ShortcutDesktopKind::Niri);
+    QVERIFY(DesktopEnvironment::prefersWlCopy(env, QStringLiteral("linux")));
+
+    // Even if X11 DISPLAY leaks from XWayland, niri must stay on WlrGrim.
+    env.insert(QStringLiteral("DISPLAY"), QStringLiteral(":0"));
+    env.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland"));
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(env, QStringLiteral("linux")), CaptureBackendKind::WlrGrim);
+
+    QProcessEnvironment gnome;
+    gnome.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("ubuntu:GNOME"));
+    gnome.insert(QStringLiteral("WAYLAND_DISPLAY"), QStringLiteral("wayland-0"));
+    gnome.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("wayland"));
+    QCOMPARE(DesktopEnvironment::detectKind(gnome, QStringLiteral("linux")), DesktopKind::Gnome);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(gnome, QStringLiteral("linux")), CaptureBackendKind::XdgPortal);
+    QCOMPARE(DesktopEnvironment::shortcutDesktopFor(DesktopKind::Gnome), ShortcutDesktopKind::Gnome);
+
+    gnome.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("x11"));
+    gnome.remove(QStringLiteral("WAYLAND_DISPLAY"));
+    gnome.insert(QStringLiteral("DISPLAY"), QStringLiteral(":1"));
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(gnome, QStringLiteral("linux")), CaptureBackendKind::X11);
+
+    QProcessEnvironment hypr;
+    hypr.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("Hyprland"));
+    hypr.insert(QStringLiteral("HYPRLAND_INSTANCE_SIGNATURE"), QStringLiteral("abc123"));
+    QCOMPARE(DesktopEnvironment::detectKind(hypr, QStringLiteral("linux")), DesktopKind::Hyprland);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(hypr, QStringLiteral("linux")), CaptureBackendKind::WlrGrim);
+    QCOMPARE(DesktopEnvironment::shortcutDesktopFor(DesktopKind::Hyprland), ShortcutDesktopKind::Hyprland);
+
+    QProcessEnvironment sway;
+    sway.insert(QStringLiteral("SWAYSOCK"), QStringLiteral("/run/user/1000/sway-ipc.sock"));
+    QCOMPARE(DesktopEnvironment::detectKind(sway, QStringLiteral("linux")), DesktopKind::Sway);
+    QCOMPARE(DesktopEnvironment::shortcutDesktopFor(DesktopKind::Sway), ShortcutDesktopKind::Sway);
+
+    QProcessEnvironment kde;
+    kde.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("KDE"));
+    QCOMPARE(DesktopEnvironment::detectKind(kde, QStringLiteral("linux")), DesktopKind::Kde);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(kde, QStringLiteral("linux")), CaptureBackendKind::XdgPortal);
+
+    QProcessEnvironment cosmic;
+    cosmic.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("COSMIC"));
+    QCOMPARE(DesktopEnvironment::detectKind(cosmic, QStringLiteral("linux")), DesktopKind::Cosmic);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(cosmic, QStringLiteral("linux")), CaptureBackendKind::XdgPortal);
+
+    QProcessEnvironment forced = gnome;
+    forced.insert(QStringLiteral("SCREENQUEEN_BACKEND"), QStringLiteral("wlr"));
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(forced, QStringLiteral("linux")), CaptureBackendKind::WlrGrim);
+
+    QProcessEnvironment mac;
+    mac.insert(QStringLiteral("XDG_CURRENT_DESKTOP"), QStringLiteral("niri")); // macOS always wins by platform
+    QCOMPARE(DesktopEnvironment::detectKind(mac, QStringLiteral("macos")), DesktopKind::MacOs);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(mac, QStringLiteral("darwin")), CaptureBackendKind::MacOs);
+    QVERIFY(!DesktopEnvironment::prefersWlCopy(mac, QStringLiteral("macos")));
+
+    QCOMPARE(DesktopEnvironment::detectKind(QProcessEnvironment(), QStringLiteral("windows")), DesktopKind::Windows);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(QProcessEnvironment(), QStringLiteral("windows")), CaptureBackendKind::Windows);
+
+    QProcessEnvironment x11only;
+    x11only.insert(QStringLiteral("XDG_SESSION_TYPE"), QStringLiteral("x11"));
+    x11only.insert(QStringLiteral("DISPLAY"), QStringLiteral(":0"));
+    QCOMPARE(DesktopEnvironment::detectKind(x11only, QStringLiteral("linux")), DesktopKind::X11);
+    QCOMPARE(DesktopEnvironment::detectCaptureBackend(x11only, QStringLiteral("linux")), CaptureBackendKind::X11);
+}
+
+void CoreTests::parsesHyprlandAndSwaySessionJson()
+{
+    const QByteArray hyprWindow = R"({"class":"firefox","at":[1920,10],"size":[900,1050]})";
+    QCOMPARE(CompositorClient::parseHyprlandActiveWindowRect(hyprWindow), QRect(1920, 10, 900, 1050));
+    QVERIFY(CompositorClient::parseHyprlandActiveWindowRect("not json").isEmpty());
+
+    const QByteArray hyprMonitors = R"([{"name":"DP-1","focused":false},{"name":"DP-2","focused":true}])";
+    QCOMPARE(CompositorClient::parseHyprlandFocusedMonitorName(hyprMonitors), QStringLiteral("DP-2"));
+    QVERIFY(CompositorClient::parseHyprlandFocusedMonitorName("[]").isEmpty());
+
+    const QByteArray swayTree = R"({"type":"root","nodes":[{"type":"output","rect":{"x":0,"y":0,"width":1920,"height":1080},"nodes":[{"type":"con","focused":false,"rect":{"x":10,"y":10,"width":100,"height":100}},{"type":"con","focused":true,"rect":{"x":120,"y":80,"width":1280,"height":720}}]}]})";
+    QCOMPARE(CompositorClient::parseSwayFocusedWindowRect(swayTree), QRect(120, 80, 1280, 720));
+    QVERIFY(CompositorClient::parseSwayFocusedWindowRect("{}").isEmpty());
+
+    const QByteArray swayOutputs = R"([{"name":"eDP-1","focused":false},{"name":"HDMI-A-1","focused":true}])";
+    QCOMPARE(CompositorClient::parseSwayFocusedOutputName(swayOutputs), QStringLiteral("HDMI-A-1"));
+}
+
+void CoreTests::buildsAndAppliesSwayHyprlandAndGnomeShortcuts()
+{
+    ShortcutBindings b;
+    b.region = QStringLiteral("Super+Shift+1");
+    b.window = QStringLiteral("Ctrl+Alt+W");
+    b.monitor = QStringLiteral("Ctrl+Shift+3");
+    b.full = QStringLiteral("Ctrl+Shift+4");
+    b.open = QStringLiteral("Mod+0");
+    b.freeze = QStringLiteral("F9");
+
+    QCOMPARE(PlatformShortcuts::swayKeyChord(QStringLiteral("Super+Shift+1")), QStringLiteral("Mod4+Shift+1"));
+    QCOMPARE(PlatformShortcuts::swayKeyChord(QStringLiteral("Mod+a")), QStringLiteral("$mod+a"));
+    QCOMPARE(PlatformShortcuts::gnomeAccelerator(QStringLiteral("Ctrl+Shift+P")), QStringLiteral("<Control><Shift>p"));
+    QCOMPARE(PlatformShortcuts::gnomeAccelerator(QStringLiteral("Super+Print")), QStringLiteral("<Super>Print"));
+
+    const QString sway = PlatformShortcuts::swayBlock(b, QStringLiteral("/usr/bin/screenqueen"));
+    QVERIFY(sway.contains(QStringLiteral("bindsym Mod4+Shift+1 exec '/usr/bin/screenqueen' capture --mode region")));
+    QVERIFY(sway.contains(QStringLiteral("bindsym $mod+0 exec '/usr/bin/screenqueen' window")));
+    
+    const QString hypr = PlatformShortcuts::hyprlandBlock(b, QStringLiteral("/usr/bin/screenqueen"));
+    QVERIFY(hypr.contains(QStringLiteral("bind = SUPER SHIFT, 1, exec, /usr/bin/screenqueen capture --mode region")));
+    QVERIFY(hypr.contains(QStringLiteral("bind = , F9, exec, /usr/bin/screenqueen capture --mode freeze")));
+
+    QString doc = QStringLiteral("set $mod Mod4\nexec swayidle\n");
+    QString err;
+    QVERIFY(PlatformShortcuts::applyBlockToText(doc, sway, &err));
+    QVERIFY(doc.contains(QStringLiteral("set $mod Mod4")));
+    QVERIFY(doc.contains(PlatformShortcuts::markerStart()));
+    QVERIFY(PlatformShortcuts::applyBlockToText(doc, sway, &err));
+    QCOMPARE(doc.count(PlatformShortcuts::markerStart()), 1);
+    QVERIFY(PlatformShortcuts::removeBlockFromText(doc, &err));
+    QVERIFY(!doc.contains(PlatformShortcuts::markerStart()));
+    QVERIFY(doc.contains(QStringLiteral("set $mod Mod4")));
+
+    const auto gnome = PlatformShortcuts::gnomeKeybindings(b, QStringLiteral("/usr/bin/screenqueen"));
+    QCOMPARE(gnome.size(), 6);
+    QCOMPARE(gnome.first().second.first, QStringLiteral("<Super><Shift>1"));
+    QCOMPARE(gnome.first().second.second, QStringLiteral("/usr/bin/screenqueen capture --mode region"));
+}
+
+void CoreTests::installsAndRemovesShortcutsInSwayAndHyprlandConfigs()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QDir().mkpath(dir.path() + QStringLiteral("/sway"));
+    QDir().mkpath(dir.path() + QStringLiteral("/hypr"));
+    QFile swayFile(dir.path() + QStringLiteral("/sway/config"));
+    QVERIFY(swayFile.open(QIODevice::WriteOnly));
+    swayFile.write("set $mod Mod4\n");
+    swayFile.close();
+    QFile hyprFile(dir.path() + QStringLiteral("/hypr/hyprland.conf"));
+    QVERIFY(hyprFile.open(QIODevice::WriteOnly));
+    hyprFile.write("monitor=,preferred,auto,1\n");
+    hyprFile.close();
+
+    const QByteArray oldDesktop = qgetenv("XDG_CURRENT_DESKTOP");
+    const QByteArray oldNiriSocket = qgetenv("NIRI_SOCKET");
+    const QByteArray oldHyprSig = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    qunsetenv("NIRI_SOCKET");
+    qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    qputenv("XDG_CURRENT_DESKTOP", "sway");
+    qputenv("SWAYSOCK", "/tmp/nonexistent-sway.sock");
+    ShortcutBindings b;
+    b.region = QStringLiteral("Ctrl+Shift+R");
+    b.open = QStringLiteral("Mod+Space");
+
+    const PlatformShortcutResult swayInstall = PlatformShortcuts::install(b, QStringLiteral("/usr/bin/screenqueen"), dir.path());
+    QVERIFY2(swayInstall.success, qPrintable(swayInstall.message));
+    QVERIFY(swayInstall.message.contains(QStringLiteral("recarga") ) || swayInstall.message.contains(QStringLiteral("reload")));
+    QFile verifySway(dir.path() + QStringLiteral("/sway/config"));
+    QVERIFY(verifySway.open(QIODevice::ReadOnly));
+    const QString swayText = QString::fromUtf8(verifySway.readAll());
+    QVERIFY(swayText.contains(QStringLiteral("bindsym Ctrl+Shift+R exec")));
+    QVERIFY(swayText.contains(QStringLiteral("bindsym $mod+Space exec")));
+    verifySway.close();
+
+    const PlatformShortcutResult swayRemove = PlatformShortcuts::remove(dir.path());
+    QVERIFY(swayRemove.success);
+    QVERIFY(verifySway.open(QIODevice::ReadOnly));
+    QVERIFY(!QString::fromUtf8(verifySway.readAll()).contains(PlatformShortcuts::markerStart()));
+
+    qputenv("XDG_CURRENT_DESKTOP", "Hyprland");
+    qputenv("HYPRLAND_INSTANCE_SIGNATURE", "fake-hypr");
+    const PlatformShortcutResult hyprInstall = PlatformShortcuts::install(b, QStringLiteral("/usr/bin/screenqueen"), dir.path());
+    QVERIFY(hyprInstall.success);
+    QFile verifyHypr(dir.path() + QStringLiteral("/hypr/hyprland.conf"));
+    QVERIFY(verifyHypr.open(QIODevice::ReadOnly));
+    QVERIFY(QString::fromUtf8(verifyHypr.readAll()).contains(QStringLiteral("bind = CTRL SHIFT, R, exec,")));
+    verifyHypr.close();
+    QVERIFY(PlatformShortcuts::remove(dir.path()).success);
+    QVERIFY(verifyHypr.open(QIODevice::ReadOnly));
+    QVERIFY(!QString::fromUtf8(verifyHypr.readAll()).contains(PlatformShortcuts::markerStart()));
+    verifyHypr.close();
+
+    qunsetenv("SWAYSOCK");
+    qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (oldDesktop.isEmpty()) qunsetenv("XDG_CURRENT_DESKTOP");
+    else qputenv("XDG_CURRENT_DESKTOP", oldDesktop);
+    if (oldNiriSocket.isEmpty()) qunsetenv("NIRI_SOCKET");
+    else qputenv("NIRI_SOCKET", oldNiriSocket);
+    if (oldHyprSig.isEmpty()) qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+    else qputenv("HYPRLAND_INSTANCE_SIGNATURE", oldHyprSig);
+}
+
+void CoreTests::routesShortcutInstallerOnlyInNonNiri()
+{
+    // Niri path with explicit config path continues to run NiriConfiguration logic unchanged.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString binDir = dir.filePath(QStringLiteral("bin"));
+    QVERIFY(QDir().mkpath(binDir));
+    const QString fakeNiri = binDir + QStringLiteral("/niri");
+    QFile fakeFile(fakeNiri);
+    QVERIFY(fakeFile.open(QIODevice::WriteOnly));
+    fakeFile.write("#!/bin/sh\nexit 0\n");
+    fakeFile.close();
+    QVERIFY(fakeFile.setPermissions(fakeFile.permissions() | QFileDevice::ExeOwner));
+
+    const QByteArray oldPath = qgetenv("PATH");
+    qputenv("PATH", binDir.toUtf8() + ':' + oldPath);
+
+    const QString configPath = dir.filePath(QStringLiteral("config.kdl"));
+    QFile f(configPath);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write("binds {\n}\n");
+    f.close();
+
+    ShortcutBindings b;
+    b.region = QStringLiteral("Ctrl+Shift+1");
+    const ShortcutInstallResult viaDispatch = ShortcutInstaller::install(b, QStringLiteral("/usr/bin/screenqueen"), configPath);
+    QVERIFY2(viaDispatch.success, qPrintable(viaDispatch.message));
+    QVERIFY(NiriConfiguration::hasShortcutBlock([&]() {
+        QFile rf(configPath); rf.open(QIODevice::ReadOnly); return QString::fromUtf8(rf.readAll());
+    }()));
+    const ShortcutInstallResult removeViaDispatch = ShortcutInstaller::remove(configPath);
+    QVERIFY(removeViaDispatch.success);
+
+    if (oldPath.isEmpty()) qunsetenv("PATH");
+    else qputenv("PATH", oldPath);
+}
+
+void CoreTests::cropsImagesAndBuildsPortalRequestPaths()
+{
+    QImage base(200, 100, QImage::Format_RGB32);
+    base.fill(Qt::black);
+    QPainter p(&base);
+    p.fillRect(QRect(40, 20, 50, 30), Qt::red);
+    p.end();
+    const QImage cropped = PlatformCapture::cropToRegion(base, QRect(100, 200, 200, 100), QRect(140, 220, 50, 30));
+    QCOMPARE(cropped.size(), QSize(50, 30));
+    QCOMPARE(cropped.pixelColor(25, 15), QColor(Qt::red));
+
+    const QString path = PlatformCapture::portalRequestPath(QStringLiteral(":1.42"), QStringLiteral("screenqueen_99"));
+    QCOMPARE(path, QStringLiteral("/org/freedesktop/portal/desktop/request/1_42/screenqueen_99"));
+
+    QVariantMap results;
+    results.insert(QStringLiteral("uri"), QStringLiteral("file:///tmp/capture.png"));
+    QCOMPARE(PlatformCapture::portalUriFromResults(results), QStringLiteral("/tmp/capture.png"));
+}
 
 QTEST_GUILESS_MAIN(CoreTests)
 #include "test_core.moc"

@@ -1,0 +1,144 @@
+name: Build Platforms
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: 'Publicar na release v0.2.0-beta.2?'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ zstd desktop-file-utils \
+            qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-svg-dev qt6-wayland \
+            grim slurp wl-clipboard libnotify-bin flatpak
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: Build Linux packages (.deb, AppImage, Flatpak)
+        run: |
+          mkdir -p /tmp/aitool && cd /tmp/aitool
+          curl -fL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool && ./appimagetool --appimage-extract
+          cd -
+          APPIMAGETOOL=/tmp/aitool/squashfs-root/AppRun bash packaging/build-packages.sh build dist 0.2.0-beta.2
+          mkdir -p out-linux
+          cp dist/screenqueen_0.2.0-beta.2_amd64.deb dist/ScreenQueen-0.2.0-beta.2-x86_64.AppImage dist/io.github.raillen.screenqueen.flatpak out-linux/
+          # Build Arch package with makepkg inside real Arch container
+          docker run --rm -v "$GITHUB_WORKSPACE:/ws" archlinux:latest bash -c '
+            set -e
+            pacman -Sy --noconfirm --needed archlinux-keyring
+            pacman -S --noconfirm --needed base-devel cmake ninja qt6-base qt6-svg qt6-wayland grim slurp wl-clipboard zstd
+            mkdir -p /build
+            tar --exclude=./build --exclude=./.git --exclude=./dist --exclude=./out-linux -czf /build/screenqueen-0.2.0_beta.2.tar.gz -C /ws .
+            cp /ws/packaging/arch/PKGBUILD /build/PKGBUILD
+            sed -i "s/^pkgver=.*/pkgver=0.2.0_beta.2/" /build/PKGBUILD
+            chown -R nobody:nobody /build
+            su -s /bin/bash nobody -c "cd /build && makepkg -f --noconfirm --nodeps"
+            cp /build/screenqueen-*-1-x86_64.pkg.tar.zst /ws/out-linux/
+          '
+      - name: Package scripts and hashes
+        run: |
+          cp install.sh out-linux/install.sh
+          (cd out-linux && sha256sum * > SHA256SUMS-linux)
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: out-linux/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6
+        run: brew install qt cmake ninja
+      - name: Build and test
+        run: |
+          export PATH="$(brew --prefix qt)/bin:$PATH"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt)"
+          cmake --build build --parallel
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      - name: Create macOS DMG
+        run: |
+          export PATH="$(brew --prefix qt)/bin:$PATH"
+          mkdir -p dist-mac
+          cp -R build/ScreenQueen.app dist-mac/ 2>/dev/null || cp -R build/screenqueen.app dist-mac/
+          APP=$(ls -d dist-mac/*.app | head -1)
+          macdeployqt "$APP"
+          hdiutil create -volname ScreenQueen -srcfolder dist-mac -ov -format UDZO ScreenQueen-0.2.0-beta.2-macos.dmg
+          mv ScreenQueen-0.2.0-beta.2-macos.dmg dist-mac/
+      - name: Upload macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist-mac/ScreenQueen-*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Install Qt 6 and build
+        run: |
+          $qtRoot = (Invoke-Expression "& { (New-Object -ComObject WScript.Shell).CreateShortcut('C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Qt.lnk') }" 2>$null)
+          $qtDir = Get-ChildItem -Path "C:\Qt" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $msvc = Get-ChildItem -Path "$qtDir" -Directory -Filter "msvc*" | Sort-Object Name -Descending | Select-Object -First 1
+          $qtPath = $msvc.FullName
+          & "$qtPath\bin\qtpaths.exe" --version
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$qtPath"
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure -E screenqueen_gui_tests
+      - name: Package Windows portable zip
+        shell: pwsh
+        run: |
+          $qtDir = Get-ChildItem -Path "C:\Qt" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $msvc = Get-ChildItem -Path "$qtDir" -Directory -Filter "msvc*" | Sort-Object Name -Descending | Select-Object -First 1
+          $qtPath = $msvc.FullName
+          New-Item -ItemType Directory -Force -Path dist-win/ScreenQueen
+          Copy-Item build/Release/screenqueen.exe dist-win/ScreenQueen/
+          & "$qtPath\bin/windeployqt.exe" --release --dir dist-win/ScreenQueen dist-win/ScreenQueen/screenqueen.exe
+          Compress-Archive -Path dist-win/ScreenQueen -DestinationPath dist-win/ScreenQueen-0.2.0-beta.2-windows-x64.zip -Force
+      - name: Upload Windows zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: dist-win/ScreenQueen-*.zip
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.upload_release == true
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Upload to GitHub Pre-Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd artifacts && sha256sum *.deb *.AppImage *.flatpak *.pkg.tar.zst *.dmg *.zip > SHA256SUMS)
+          gh release create v0.2.0-beta.2 \
+            artifacts/* \
+            --repo "${{ github.repository }}" \
+            --prerelease \
+            --title "ScreenQueen v0.2.0-beta.2 (Multi-DE e Multiplataforma)" \
+            --notes "Beta com suporte multi-DE (niri, Hyprland, Sway, wlroots, GNOME, KDE Plasma, COSMIC, X11) e builds nativos para Linux, macOS e Windows.\n\nInclui .deb, AppImage, .flatpak, pacote Arch (.pkg.tar.zst), macOS (.dmg) e Windows (.zip portátil). Veja \`docs/PLANO_PORTABILIDADE.md\` para detalhes dos backends." \
+            || gh release upload v0.2.0-beta.2 artifacts/* --repo "${{ github.repository }}" --clobber

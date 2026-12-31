@@ -6,6 +6,7 @@
 #include "core/FileNaming.h"
 #include "core/NiriConfiguration.h"
 #include "core/ShortcutInstaller.h"
+#include "core/DesktopEnvironment.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -459,7 +460,8 @@ QWidget* SettingsPanel::createShortcutsPage()
     QWidget* scroll = makeScrollPage(QStringLiteral("shortcutsScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(I18n::text("settings.niriShortcuts"), content));
+    const QString desktopLabel = DesktopEnvironment::displayName(DesktopEnvironment::detectKind());
+    layout->addWidget(makeSectionHeading(I18n::text("settings.deShortcuts").arg(desktopLabel), content));
 
     auto makeShortcutRow = [this, content](const QString& label, const QString& placeholder,
                                            QLineEdit** outEdit,
@@ -513,6 +515,9 @@ QWidget* SettingsPanel::createShortcutsPage()
     auto* note = new QLabel(
         I18n::text("settings.shortcutSyntaxHint"),
         content);
+    if (DesktopEnvironment::shortcutDesktopFor(DesktopEnvironment::detectKind()) != ShortcutDesktopKind::Niri) {
+        note->setText(I18n::text("settings.deShortcutSyntaxHint"));
+    }
     note->setObjectName(QStringLiteral("mutedNote"));
     note->setWordWrap(true);
     layout->addWidget(note);
@@ -521,10 +526,10 @@ QWidget* SettingsPanel::createShortcutsPage()
     auto* buttonsLayout = new QHBoxLayout(buttonsRow);
     buttonsLayout->setContentsMargins(0, 10, 0, 6);
     buttonsLayout->setSpacing(8);
-    auto* installButton = new QPushButton(I18n::text("settings.installNiri"), buttonsRow);
+    auto* installButton = new QPushButton(I18n::text("settings.installDeShortcuts"), buttonsRow);
     installButton->setObjectName(QStringLiteral("secondaryActionButton"));
     installButton->setCursor(Qt::PointingHandCursor);
-    auto* removeButton = new QPushButton(I18n::text("settings.removeNiri"), buttonsRow);
+    auto* removeButton = new QPushButton(I18n::text("settings.removeDeShortcuts"), buttonsRow);
     removeButton->setObjectName(QStringLiteral("secondaryActionButton"));
     removeButton->setCursor(Qt::PointingHandCursor);
     buttonsLayout->addWidget(installButton);
@@ -898,6 +903,11 @@ void SettingsPanel::installShortcuts()
     bindings.open = m_openShortcutEdit->text().trimmed();
     if (m_freezeShortcutEdit != nullptr) bindings.freeze = m_freezeShortcutEdit->text().trimmed();
 
+    const QStringList validationErrors = NiriConfiguration::validateShortcutBindings(bindings);
+    if (!validationErrors.isEmpty()) {
+        setShortcutStatus(validationErrors.join(QStringLiteral("\n")), true);
+        return;
+    }
     const ShortcutInstallResult result = ShortcutInstaller::install(
         bindings, QCoreApplication::applicationFilePath());
     updateSystemDefaultStatus();
@@ -933,6 +943,12 @@ void SettingsPanel::updateSystemDefaultStatus()
         return;
     }
     QString error;
+    if (DesktopEnvironment::shortcutDesktopFor(DesktopEnvironment::detectKind()) != ShortcutDesktopKind::Niri) {
+        m_systemDefaultStatusLabel->setText(I18n::text("settings.defaultNonNiri").arg(DesktopEnvironment::displayName(DesktopEnvironment::detectKind())));
+        m_enableSystemDefaultButton->setEnabled(false);
+        m_restoreSystemDefaultButton->setEnabled(false);
+        return;
+    }
     const bool active = ShortcutInstaller::isSystemDefaultInstalled(QString(), &error);
     if (!error.isEmpty()) {
         m_systemDefaultStatusLabel->setText(
