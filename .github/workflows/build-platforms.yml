@@ -43,8 +43,10 @@ jobs:
             tar --exclude=./build --exclude=./.git --exclude=./dist --exclude=./out-linux -czf /build/screenqueen-0.2.0_beta.2.tar.gz -C /ws .
             cp /ws/packaging/arch/PKGBUILD /build/PKGBUILD
             sed -i "s/^pkgver=.*/pkgver=0.2.0_beta.2/" /build/PKGBUILD
-            chown -R nobody:nobody /build
-            su -s /bin/bash nobody -c "cd /build && makepkg -f --noconfirm --nodeps"
+            id builder >/dev/null 2>&1 || useradd -m builder
+            chown -R builder:builder /build
+            useradd -m builder && chown -R builder:builder /build
+            su -s /bin/bash builder -c "cd /build && makepkg -f --noconfirm --nodeps"
             cp /build/screenqueen-*-1-x86_64.pkg.tar.zst /ws/out-linux/
           '
       - name: Package scripts and hashes
@@ -59,7 +61,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
       - name: Install Qt 6
@@ -104,7 +106,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir build -C Release --output-on-failure -E screenqueen_gui_tests
+          $env:QT_QPA_PLATFORM = "offscreen"
+          ctest --test-dir build -C Release --output-on-failure
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Package Windows portable zip
         shell: pwsh
