@@ -6,6 +6,7 @@
 #include <QRect>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 enum class CaptureMode {
@@ -14,6 +15,8 @@ enum class CaptureMode {
     Monitor,
     Screen,
     Full,
+    Scrolling,
+    Freeze,
 };
 
 QString captureModeName(CaptureMode mode);
@@ -54,6 +57,15 @@ public:
 
     CaptureOutcome capture(const CaptureOptions& options) const;
     CaptureOutcome captureFocusedOrFullScreen(bool includeCursor) const;
+
+    // Congela o monitor focado imediatamente com grim (preserva menus suspensos e tooltips abertos).
+    CaptureOutcome captureFrozenScreen(bool includeCursor, const QString& outputName = QString()) const;
+
+    // Seleciona a área de rolagem via slurp e captura em laço até parar de rolar (constrói imagem longa).
+    CaptureOutcome captureScrollingRegion(bool includeCursor, const std::function<bool()>& shouldCancel = std::function<bool()>()) const;
+
+    // Captura retangular direta via grim para uma geometria conhecida.
+    static QImage grabRectangleWithGrim(const QRect& region, bool includeCursor = false);
 
 private:
     CaptureOutcome captureRegion(const CaptureOptions& options) const;

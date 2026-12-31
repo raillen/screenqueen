@@ -16,6 +16,7 @@
 class FloatingToolbar;
 class QTextEdit;
 class ToolOptionsPopover;
+class ColorPickerPopover;
 class TopHintBar;
 
 enum class OverlayAction {
@@ -75,7 +76,12 @@ public:
     bool performCopy();
     bool performSave(bool saveAs);
     bool performCapture();
+    void requestEditFromSelection();
+    void setEditHandler(const std::function<void(const QImage&)>& handler) { m_editHandler = handler; }
     bool saveToPath(const QString& requestedPath, QString* errorMessage = nullptr);
+
+signals:
+    void editRequested(const QImage& annotatedImage);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -124,6 +130,8 @@ private:
     void updateCursorForPosition(const QPointF& widgetPoint);
     void showToolOptions(AnnotationTool tool);
     void hideToolOptions();
+    void toggleColorPicker();
+    void positionColorPicker();
     void showToast(const QString& message, bool isError = false);
 
     void beginInlineText(const QPointF& imagePoint);
@@ -191,6 +199,7 @@ private:
     TopHintBar* m_topHintBar = nullptr;
     FloatingToolbar* m_toolbar = nullptr;
     ToolOptionsPopover* m_optionsPopover = nullptr;
+    ColorPickerPopover* m_colorPicker = nullptr;
     QTextEdit* m_inlineTextEdit = nullptr;
     QPointF m_inlineTextImageOrigin;
 
@@ -203,4 +212,5 @@ private:
     bool m_suppressNotifications = false;
     bool m_closeOnAction = true;
     std::function<QString(const QString& defaultPath, const QString& preferredFormat)> m_saveDialogProvider;
+    std::function<void(const QImage&)> m_editHandler;
 };

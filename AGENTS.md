@@ -29,7 +29,7 @@ Teste manual rápido, sem modificar configurações do usuário:
 ## Estrutura
 
 - `src/core`: configuração, nomes de arquivo, gravação atômica de imagem (`ImageFileWriter`), processos externos, niri, captura, atalhos, autostart/clipboard.
-- `src/gui`: modelo compartilhado de anotações (`AnnotationDocument`), canvas de anotações, overlay interativo com barra flutuante (`SelectionOverlay` + `OverlayToolbar`), diálogo de salvar como (`SaveFileDialog`), sistema visual compartilhado (`SettingsWidgets`), editor completo (`EditorWindow`), páginas de configuração (`SettingsPanel`), janela principal única (`ControlWindow`, que também recebe as configurações como abas laterais — nunca abrir `QDialog` separado de configurações) e bandeja (`TrayApplication`).
+- `src/gui`: modelo compartilhado de anotações (`AnnotationDocument`), canvas de anotações, overlay interativo com barra flutuante (`SelectionOverlay` + `OverlayToolbar`), diálogo de salvar como (`SaveFileDialog`), sistema visual compartilhado (`SettingsWidgets`), editor completo (`EditorWindow`), páginas de configuração (`SettingsPanel`), traduções via `I18n` (`translations/*.yaml` — nunca colocar texto de UI novo hardcoded em `QStringLiteral`, usar `I18n::text("chave")`), seletor de cores flutuante (`ColorPickerPopover`), costura de rolagem (`ScrollStitcher`/`ScrollCaptureSession`) e estética/cor (`ImageStyling`), janela principal única (`ControlWindow`, que também recebe as configurações como abas laterais — nunca abrir `QDialog` separado de configurações) e bandeja (`TrayApplication`).
 - `src/main.cpp`: CLI e fluxo de captura.
 - `tests`: núcleo e GUI.
 - `resources`: ícone e desktop entry.

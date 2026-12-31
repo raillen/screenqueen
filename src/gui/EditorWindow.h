@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/ApplicationSettings.h"
+#include "core/ImageStyling.h"
 #include "gui/OverlayToolbar.h"
 #include "gui/SettingsWidgets.h"
 
@@ -18,6 +19,10 @@ class QLabel;
 class QMenuBar;
 class QSpinBox;
 class QToolButton;
+class QTimer;
+class QComboBox;
+class QSlider;
+class QLineEdit;
 
 class EditorWindow : public QMainWindow {
     Q_OBJECT
@@ -35,6 +40,16 @@ protected:
 
 private:
     void createInterface();
+    QWidget* createStylingPanel();
+    void applyColorAdjustmentsLive();
+    void previewColorAdjustment();
+    void commitColorAdjustment();
+    void rebuildAestheticCombo(const QString& selectedId = QString());
+    void applySelectedAesthetic();
+    void saveCurrentAsPreset();
+    void saveColorPreset();
+    void applySavedColorPreset(int index);
+    void updateStylePreviewLabel();
     void createActions();
     void applyTheme(const QString& themeSetting);
     void refreshActionIcons();
@@ -72,4 +87,27 @@ private:
     QSpinBox* m_widthSpin = nullptr;
     QCheckBox* m_fillShapesCheck = nullptr;
     QAction* m_penToolAction = nullptr;
+    QAction* m_cropToolAction = nullptr;
+
+    // Painel de correção de cor + presets estéticos
+    QComboBox* m_colorPresetCombo = nullptr;
+    QComboBox* m_aestheticCombo = nullptr;
+    QSlider* m_exposureSlider = nullptr;
+    QSlider* m_contrastSlider = nullptr;
+    QSlider* m_saturationSlider = nullptr;
+    QSlider* m_sharpnessSlider = nullptr;
+    QSlider* m_temperatureSlider = nullptr;
+    QLabel* m_stylePreviewLabel = nullptr;
+    QLabel* m_exposureValue = nullptr;
+    QLabel* m_contrastValue = nullptr;
+    QLabel* m_saturationValue = nullptr;
+    QLabel* m_sharpnessValue = nullptr;
+    QLabel* m_temperatureValue = nullptr;
+    QTimer* m_colorCommitTimer = nullptr;
+    ColorAdjustment m_committedColorAdjustment;
+    QImage m_cleanColorSourceImage;
+    ColorAdjustment m_previewStartAdjustment;
+    bool m_colorAdjustingImage = false;
+    AestheticPreset m_activeAesthetic;
+    bool m_stylingUpdating = false;
 };

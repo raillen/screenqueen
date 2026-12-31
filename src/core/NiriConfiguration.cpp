@@ -1,4 +1,5 @@
 #include "core/NiriConfiguration.h"
+#include "core/I18n.h"
 
 #include "core/FileNaming.h"
 
@@ -86,7 +87,7 @@ bool insertBlockInsideBinds(QString& configText, const QString& block, QString* 
     const std::optional<SectionBounds> binds = findSectionBounds(configText, QStringLiteral("binds"));
     if (!binds.has_value()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não encontrei a seção binds { } no config.kdl do niri.");
+            *errorMessage = I18n::text("msg.bindsSectionMissing");
         }
         return false;
     }
@@ -114,7 +115,8 @@ bool insertBlockInsideBinds(QString& configText, const QString& block, QString* 
 
 QStringList ShortcutBindings::all() const
 {
-    return {region, window, monitor, full, open};
+    return freeze.isEmpty() ? QStringList{region, window, monitor, full, open}
+                            : QStringList{region, window, monitor, full, open, freeze};
 }
 
 QString NiriConfiguration::markerStart()
@@ -227,12 +229,16 @@ QStringList NiriConfiguration::validateShortcutBindings(const ShortcutBindings& 
     QStringList errors;
     const QStringList values = bindings.all();
     const QStringList names = {
-        QStringLiteral("Capturar região"),
-        QStringLiteral("Capturar janela"),
-        QStringLiteral("Capturar monitor"),
-        QStringLiteral("Capturar todas as telas"),
-        QStringLiteral("Abrir o ScreenQueen"),
+        I18n::text("capture.region"),
+        I18n::text("capture.window"),
+        I18n::text("capture.monitor"),
+        I18n::text("capture.allScreens"),
+        I18n::text("settings.openAppAction"),
+        I18n::text("capture.freezeMode"),
     };
+    if (bindings.freeze.trimmed().isEmpty() && names.size() > values.size()) {
+        // names has extra item; guard size below uses values.size()
+    }
 
     for (int index = 0; index < values.size(); ++index) {
         const QString value = values.at(index).trimmed();
@@ -240,7 +246,7 @@ QStringList NiriConfiguration::validateShortcutBindings(const ShortcutBindings& 
             continue;
         }
         if (!validateShortcut(value)) {
-            errors.append(QStringLiteral("%1: atalho inválido \"%2\"").arg(names.at(index), value));
+            errors.append(I18n::text("msg.shortcutInvalidFormat").arg(names.at(index), value));
         }
     }
 
@@ -250,7 +256,7 @@ QStringList NiriConfiguration::validateShortcutBindings(const ShortcutBindings& 
         }
         for (int second = first + 1; second < values.size(); ++second) {
             if (values.at(first).compare(values.at(second), Qt::CaseInsensitive) == 0) {
-                errors.append(QStringLiteral("Atalho repetido: %1").arg(values.at(first)));
+                errors.append(I18n::text("msg.shortcutDuplicate").arg(values.at(first)));
             }
         }
     }
@@ -319,14 +325,15 @@ QString NiriConfiguration::buildShortcutBlock(const ShortcutBindings& bindings, 
         QString description;
     } entries[] = {
         {bindings.region, {QStringLiteral("capture"), QStringLiteral("--mode"), QStringLiteral("region")},
-         QStringLiteral("Capturar região")},
+         I18n::text("capture.region")},
         {bindings.window, {QStringLiteral("capture"), QStringLiteral("--mode"), QStringLiteral("window")},
-         QStringLiteral("Capturar janela")},
+         I18n::text("capture.window")},
         {bindings.monitor, {QStringLiteral("capture"), QStringLiteral("--mode"), QStringLiteral("monitor")},
-         QStringLiteral("Capturar monitor")},
+         I18n::text("capture.monitor")},
         {bindings.full, {QStringLiteral("capture"), QStringLiteral("--mode"), QStringLiteral("full")},
-         QStringLiteral("Capturar todas as telas")},
-        {bindings.open, {QStringLiteral("window")}, QStringLiteral("Abrir o ScreenQueen")},
+         I18n::text("capture.allScreens")},
+        {bindings.open, {QStringLiteral("window")}, I18n::text("settings.openAppAction")},
+        {bindings.freeze, {QStringLiteral("capture"), QStringLiteral("--mode"), QStringLiteral("freeze")}, I18n::text("capture.freezeMode")},
     };
 
     for (const Entry& entry : entries) {
@@ -368,7 +375,7 @@ bool NiriConfiguration::applyShortcutBlock(QString& configText, const QString& b
     const bool hadEnd = configText.contains(markerEnd());
     if (hadStart != hadEnd) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O bloco de atalhos do ScreenQueen está incompleto no config.kdl.");
+            *errorMessage = I18n::text("msg.shortcutBlockIncomplete");
         }
         return false;
     }
@@ -400,7 +407,7 @@ bool NiriConfiguration::removeShortcutBlock(QString& configText, QString* errorM
     }
     if (start < 0 || end < 0 || end < start) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Os marcadores de atalho do ScreenQueen estão inconsistentes no config.kdl.");
+            *errorMessage = I18n::text("msg.shortcutMarkersInconsistent");
         }
         return false;
     }
@@ -486,7 +493,7 @@ bool NiriConfiguration::commentNiriScreenshotBinds(QString& configText, QStringL
 
         if (!line.contains(QLatin1Char('{')) || !line.contains(QLatin1Char('}'))) {
             if (errorMessage != nullptr) {
-                *errorMessage = QStringLiteral("O bind da tecla %1 está em várias linhas; o ScreenQueen só altera binds de captura em uma linha.")
+                *errorMessage = I18n::text("msg.bindMultipleLines")
                                     .arg(keyMatch.captured(1));
             }
             return false;
@@ -546,7 +553,7 @@ bool NiriConfiguration::applySystemDefaultBlock(QString& configText, const QStri
     const bool hadEnd = configText.contains(systemMarkerEnd());
     if (hadStart != hadEnd) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O bloco de padrão do sistema está incompleto no config.kdl.");
+            *errorMessage = I18n::text("msg.systemBlockIncomplete");
         }
         return false;
     }
@@ -578,7 +585,7 @@ bool NiriConfiguration::removeSystemDefaultBlock(QString& configText, QString* e
     }
     if (start < 0 || end < 0 || end < start) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Os marcadores de padrão do sistema estão inconsistentes no config.kdl.");
+            *errorMessage = I18n::text("msg.systemMarkersInconsistent");
         }
         return false;
     }

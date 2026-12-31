@@ -1,9 +1,12 @@
 #include "core/CaptureService.h"
+#include "core/I18n.h"
 
 #include "core/ProcessRunner.h"
+#include "core/ScrollCaptureSession.h"
 
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include <QThread>
 
 namespace {
 
@@ -17,9 +20,9 @@ QString processFailure(const ProcessResult& result, const QString& action)
         detail = result.errorMessage;
     }
     if (detail.isEmpty()) {
-        return QStringLiteral("%1 falhou (código %2).").arg(action).arg(result.exitCode);
+        return I18n::text("msg.processFailedCode").arg(action).arg(result.exitCode);
     }
-    return QStringLiteral("%1 falhou: %2").arg(action, detail);
+    return I18n::text("msg.processFailedMsg").arg(action, detail);
 }
 
 bool looksCancelled(const QString& message)
@@ -51,6 +54,10 @@ QString captureModeName(CaptureMode mode)
         return QStringLiteral("screen");
     case CaptureMode::Full:
         return QStringLiteral("full");
+    case CaptureMode::Scrolling:
+        return QStringLiteral("scroll");
+    case CaptureMode::Freeze:
+        return QStringLiteral("freeze");
     }
     return QStringLiteral("region");
 }
@@ -59,15 +66,19 @@ QString captureModeDescription(CaptureMode mode)
 {
     switch (mode) {
     case CaptureMode::Region:
-        return QStringLiteral("Selecionar uma região");
+        return I18n::text("msg.selectRegionPrompt");
     case CaptureMode::Window:
-        return QStringLiteral("Selecionar uma janela");
+        return I18n::text("msg.selectWindowPrompt");
     case CaptureMode::Monitor:
-        return QStringLiteral("Selecionar um monitor");
+        return I18n::text("msg.selectMonitorPrompt");
     case CaptureMode::Screen:
-        return QStringLiteral("Capturar a tela focada");
+        return I18n::text("msg.captureFocusedAction");
     case CaptureMode::Full:
-        return QStringLiteral("Capturar todas as telas");
+        return I18n::text("capture.allScreens");
+    case CaptureMode::Scrolling:
+        return QStringLiteral("Captura de rolagem");
+    case CaptureMode::Freeze:
+        return QStringLiteral("Captura congelada (menus abertos)");
     }
     return QString();
 }
@@ -90,6 +101,12 @@ std::optional<CaptureMode> captureModeFromName(const QString& name)
     }
     if (normalized == QStringLiteral("full") || normalized == QStringLiteral("all") || normalized == QStringLiteral("tudo")) {
         return CaptureMode::Full;
+    }
+    if (normalized == QStringLiteral("scroll") || normalized == QStringLiteral("scrolling") || normalized == QStringLiteral("rolagem")) {
+        return CaptureMode::Scrolling;
+    }
+    if (normalized == QStringLiteral("freeze") || normalized == QStringLiteral("frozen") || normalized == QStringLiteral("congelar")) {
+        return CaptureMode::Freeze;
     }
     return std::nullopt;
 }
@@ -157,6 +174,10 @@ CaptureOutcome CaptureService::capture(const CaptureOptions& options) const
         return captureScreen(options);
     case CaptureMode::Full:
         return captureFull(options);
+    case CaptureMode::Scrolling:
+        return captureScrollingRegion(options.includeCursor);
+    case CaptureMode::Freeze:
+        return captureFrozenScreen(options.includeCursor, options.outputName.value_or(QString()));
     }
     return CaptureOutcome {};
 }
@@ -171,7 +192,7 @@ CaptureOutcome CaptureService::captureFocusedOrFullScreen(bool includeCursor) co
         if (!focusedOutput.has_value() || focusedOutput->isEmpty()) {
             CaptureOutcome outcome;
             outcome.message = error.isEmpty()
-                ? QStringLiteral("Não foi possível identificar a tela focada no niri.")
+                ? I18n::text("msg.cannotIdentifyFocusedScreen")
                 : error;
             return outcome;
         }
@@ -186,7 +207,7 @@ CaptureOutcome CaptureService::captureRegion(const CaptureOptions& options) cons
     if (options.region.has_value()) {
         if (options.region->width() <= 0 || options.region->height() <= 0) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("A região informada é inválida.");
+            outcome.message = I18n::text("msg.regionInvalidDetail");
             return outcome;
         }
         const QRect region = options.region.value();
@@ -197,7 +218,7 @@ CaptureOutcome CaptureService::captureRegion(const CaptureOptions& options) cons
         if (options.includeCursor) {
             arguments.prepend(QStringLiteral("-c"));
         }
-        return captureWithGrim(arguments, QStringLiteral("Região %1 × %2").arg(region.width()).arg(region.height()));
+        return captureWithGrim(arguments, I18n::text("msg.regionLabel").arg(region.width()).arg(region.height()));
     }
 
     CaptureOutcome selection = runInteractiveSelection(false);
@@ -208,7 +229,7 @@ CaptureOutcome CaptureService::captureRegion(const CaptureOptions& options) cons
     const std::optional<QRect> parsed = SelectionParsing::parseRegion(selection.message);
     if (!parsed.has_value()) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Não foi possível interpretar a região selecionada.");
+        outcome.message = I18n::text("msg.cannotParseRegion");
         return outcome;
     }
     const QRect region = parsed.value();
@@ -219,7 +240,7 @@ CaptureOutcome CaptureService::captureRegion(const CaptureOptions& options) cons
     if (options.includeCursor) {
         arguments.prepend(QStringLiteral("-c"));
     }
-    return captureWithGrim(arguments, QStringLiteral("Região %1 × %2").arg(region.width()).arg(region.height()));
+    return captureWithGrim(arguments, I18n::text("msg.regionLabel").arg(region.width()).arg(region.height()));
 }
 
 CaptureOutcome CaptureService::captureWindow(const CaptureOptions& options) const
@@ -230,7 +251,7 @@ CaptureOutcome CaptureService::captureWindow(const CaptureOptions& options) cons
     } else {
         if (m_niriClient == nullptr) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Integração com o niri não inicializada.");
+            outcome.message = I18n::text("msg.niriNotInitialized");
             return outcome;
         }
         QString error;
@@ -248,12 +269,12 @@ CaptureOutcome CaptureService::captureWindow(const CaptureOptions& options) cons
 
     if (windowId < 0) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Id de janela inválido.");
+        outcome.message = I18n::text("msg.invalidWindowId");
         return outcome;
     }
     if (m_niriClient == nullptr) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Integração com o niri não inicializada.");
+        outcome.message = I18n::text("msg.niriNotInitialized");
         return outcome;
     }
 
@@ -271,7 +292,7 @@ CaptureOutcome CaptureService::captureWindow(const CaptureOptions& options) cons
     CaptureOutcome outcome;
     outcome.success = true;
     outcome.image = image.value();
-    outcome.description = QStringLiteral("Janela %1").arg(windowId);
+    outcome.description = I18n::text("msg.windowFallback").arg(windowId);
     return outcome;
 }
 
@@ -284,7 +305,7 @@ CaptureOutcome CaptureService::captureMonitor(const CaptureOptions& options) con
         outputName = options.outputName->trimmed();
         if (outputName.isEmpty() || outputName.startsWith(QLatin1Char('-'))) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Nome de monitor inválido.");
+            outcome.message = I18n::text("msg.invalidMonitorName");
             return outcome;
         }
     } else {
@@ -295,13 +316,13 @@ CaptureOutcome CaptureService::captureMonitor(const CaptureOptions& options) con
         const std::optional<SelectionParsing::OutputSelection> parsed = SelectionParsing::parseOutput(selection.message);
         if (!parsed.has_value()) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Não foi possível interpretar a seleção do monitor.");
+            outcome.message = I18n::text("msg.cannotParseMonitorSelection");
             return outcome;
         }
         outputName = parsed->outputName;
         if (outputName.startsWith(QLatin1Char('-'))) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Nome de monitor inválido.");
+            outcome.message = I18n::text("msg.invalidMonitorName");
             return outcome;
         }
         selectedGeometry = parsed->geometry;
@@ -324,11 +345,11 @@ CaptureOutcome CaptureService::captureMonitor(const CaptureOptions& options) con
                              .arg(geometry.height()));
     } else {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Não foi possível identificar o monitor selecionado.");
+        outcome.message = I18n::text("msg.cannotIdentifyMonitor");
         return outcome;
     }
 
-    return captureWithGrim(arguments, outputName.isEmpty() ? QStringLiteral("Monitor") : QStringLiteral("Monitor %1").arg(outputName));
+    return captureWithGrim(arguments, outputName.isEmpty() ? I18n::text("common.monitorLabel") : QStringLiteral("Monitor %1").arg(outputName));
 }
 
 CaptureOutcome CaptureService::captureScreen(const CaptureOptions& options) const
@@ -338,14 +359,14 @@ CaptureOutcome CaptureService::captureScreen(const CaptureOptions& options) cons
         outputName = options.outputName->trimmed();
         if (outputName.startsWith(QLatin1Char('-'))) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Nome de monitor inválido.");
+            outcome.message = I18n::text("msg.invalidMonitorName");
             return outcome;
         }
     }
     if (outputName.isEmpty()) {
         if (m_niriClient == nullptr) {
             CaptureOutcome outcome;
-            outcome.message = QStringLiteral("Integração com o niri não inicializada.");
+            outcome.message = I18n::text("msg.niriNotInitialized");
             return outcome;
         }
         QString error;
@@ -364,7 +385,7 @@ CaptureOutcome CaptureService::captureScreen(const CaptureOptions& options) cons
     }
     arguments.append(QStringLiteral("-o"));
     arguments.append(outputName);
-    return captureWithGrim(arguments, QStringLiteral("Tela %1").arg(outputName));
+    return captureWithGrim(arguments, I18n::text("msg.screenFallback").arg(outputName));
 }
 
 CaptureOutcome CaptureService::captureFull(const CaptureOptions& options) const
@@ -373,7 +394,7 @@ CaptureOutcome CaptureService::captureFull(const CaptureOptions& options) const
     if (options.includeCursor) {
         arguments.append(QStringLiteral("-c"));
     }
-    return captureWithGrim(arguments, QStringLiteral("Todas as telas"));
+    return captureWithGrim(arguments, I18n::text("msg.allScreensLabel"));
 }
 
 CaptureOutcome CaptureService::runInteractiveSelection(bool selectOutput) const
@@ -381,7 +402,7 @@ CaptureOutcome CaptureService::runInteractiveSelection(bool selectOutput) const
     const QString slurp = ProcessRunner::findExecutable(QStringLiteral("slurp"));
     if (slurp.isEmpty()) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("O seletor slurp não foi encontrado. Instale o pacote slurp.");
+        outcome.message = I18n::text("msg.slurpNotFound");
         return outcome;
     }
 
@@ -418,7 +439,7 @@ CaptureOutcome CaptureService::runInteractiveSelection(bool selectOutput) const
     }
     if (selected.isEmpty()) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Nenhuma seleção foi recebida do slurp.");
+        outcome.message = I18n::text("msg.noSelectionFromSlurp");
         return outcome;
     }
 
@@ -433,14 +454,14 @@ CaptureOutcome CaptureService::captureWithGrim(const QStringList& arguments, con
     const QString grim = ProcessRunner::findExecutable(QStringLiteral("grim"));
     if (grim.isEmpty()) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("O capturador grim não foi encontrado. Instale o pacote grim.");
+        outcome.message = I18n::text("msg.grimNotFound");
         return outcome;
     }
 
     QTemporaryDir temporaryDirectory;
     if (!temporaryDirectory.isValid()) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("Não foi possível criar um diretório temporário.");
+        outcome.message = I18n::text("msg.cannotCreateTempDir");
         return outcome;
     }
 
@@ -458,7 +479,7 @@ CaptureOutcome CaptureService::captureWithGrim(const QStringList& arguments, con
     QImage image;
     if (!image.load(outputPath)) {
         CaptureOutcome outcome;
-        outcome.message = QStringLiteral("O grim não produziu uma imagem legível.");
+        outcome.message = I18n::text("msg.grimNoImage");
         return outcome;
     }
 
@@ -466,5 +487,88 @@ CaptureOutcome CaptureService::captureWithGrim(const QStringList& arguments, con
     outcome.success = true;
     outcome.image = image;
     outcome.description = description;
+    return outcome;
+}
+
+QImage CaptureService::grabRectangleWithGrim(const QRect& region, bool includeCursor)
+{
+    if (region.width() <= 0 || region.height() <= 0) {
+        return QImage();
+    }
+    QStringList args;
+    if (includeCursor) args << QStringLiteral("-c");
+    args << QStringLiteral("-g")
+         << QStringLiteral("%1,%2 %3x%4").arg(region.x()).arg(region.y()).arg(region.width()).arg(region.height())
+         << QStringLiteral("-");
+    const ProcessResult res = ProcessRunner::run(QStringLiteral("grim"), args, 6000);
+    if (!res.succeeded()) return QImage();
+    QImage img;
+    img.loadFromData(res.standardOutput, "PNG");
+    return img;
+}
+
+CaptureOutcome CaptureService::captureFrozenScreen(bool includeCursor, const QString& outputName) const
+{
+    CaptureOutcome outcome;
+    QString targetOutput = outputName.trimmed();
+    if (targetOutput.isEmpty() && m_niriClient != nullptr) {
+        QString err;
+        targetOutput = m_niriClient->focusedOutputName(&err).value_or(QString());
+    }
+    QStringList args;
+    if (includeCursor) args << QStringLiteral("-c");
+    if (!targetOutput.isEmpty()) args << QStringLiteral("-o") << targetOutput;
+    args << QStringLiteral("-");
+    const ProcessResult res = ProcessRunner::run(QStringLiteral("grim"), args, 6000);
+    if (!res.succeeded()) {
+        outcome.message = processFailure(res, QStringLiteral("grim"));
+        return outcome;
+    }
+    if (!outcome.image.loadFromData(res.standardOutput, "PNG") || outcome.image.isNull()) {
+        outcome.message = I18n::text("msg.grimNoImage");
+        return outcome;
+    }
+    outcome.success = true;
+    outcome.description = I18n::text("capture.captured");
+    return outcome;
+}
+
+CaptureOutcome CaptureService::captureScrollingRegion(bool includeCursor, const std::function<bool()>& shouldCancel) const
+{
+    CaptureOutcome outcome;
+    // 1. Região via slurp (ou região passada se existir — mantém interação simples)
+    const CaptureOutcome selection = runInteractiveSelection(false);
+    if (!selection.success) {
+        return selection;
+    }
+    const std::optional<QRect> region = SelectionParsing::parseRegion(selection.message);
+    if (!region.has_value() || region->isEmpty()) {
+        outcome.message = I18n::text("msg.regionInvalidDetail");
+        return outcome;
+    }
+
+    // 2. Captura quadros imediatamente após a seleção (sem overlay cobrindo a tela)
+    ScrollCaptureOptions scrollOptions;
+    scrollOptions.region = region.value();
+    scrollOptions.includeCursor = includeCursor;
+    ScrollCaptureSession session(scrollOptions);
+
+    // Pequena folga para a janela do slurp desaparecer totalmente antes do 1º frame
+    QThread::msleep(180);
+
+    // Esc cancela via checagem de QCoreApplication (atalho local simples via bool externo)
+    QImage stitched = session.run(
+        [region, includeCursor]() { return grabRectangleWithGrim(region.value(), includeCursor); },
+        ScrollCaptureSession::TickHook(),
+        ScrollCaptureSession::ClockNowMs(),
+        shouldCancel);
+
+    if (stitched.isNull()) {
+        outcome.message = I18n::text("msg.grimNoImage");
+        return outcome;
+    }
+    outcome.success = true;
+    outcome.image = stitched;
+    outcome.description = QStringLiteral("Captura de rolagem %1×%2 px").arg(stitched.width()).arg(stitched.height());
     return outcome;
 }

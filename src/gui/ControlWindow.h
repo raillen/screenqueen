@@ -53,6 +53,8 @@ protected:
 
 private:
     void createInterface(const QString& statusMessage);
+    void rebuildInterfaceForLanguage();
+    void createInterfaceBody(const QString& statusMessage);
     QWidget* createCapturePage(const QString& statusMessage);
     QWidget* createAboutPage();
     QWidget* makeSectionHeading(const QString& text, QWidget* parent);
@@ -63,6 +65,7 @@ private:
     void openCapturesFolder();
     bool isSettingsPage(Page page) const;
 
+    QString m_lastStatusMessage;
     SettingsRepository m_repository;
     ApplicationSettings m_settings;
     SettingsThemeColors m_colors;
@@ -73,6 +76,7 @@ private:
     QLabel* m_footerStatusLabel = nullptr;
     QStackedWidget* m_stack = nullptr;
     QVector<QPair<Page, SidebarNavButton*>> m_navButtons;
+    Page m_currentPageIndex = Page::Capture;
     bool m_closeHidesToTray = false;
     bool m_hadUnsavedDraftsOnLeave = false;
 
@@ -86,6 +90,8 @@ private:
     QPushButton* m_monitorButton = nullptr;
     QPushButton* m_screenButton = nullptr;
     QPushButton* m_fullButton = nullptr;
+    QPushButton* m_scrollingButton = nullptr;
+    QPushButton* m_freezeButton = nullptr;
     QVector<QPushButton*> m_modeButtons;
     QLineEdit* m_folderPathEdit = nullptr;
     QLabel* m_formatSummaryLabel = nullptr;

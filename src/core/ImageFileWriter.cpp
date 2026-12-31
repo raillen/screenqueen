@@ -1,4 +1,5 @@
 #include "core/ImageFileWriter.h"
+#include "core/I18n.h"
 
 #include "core/FileNaming.h"
 
@@ -17,7 +18,7 @@ bool saveImage(const QImage& image, const QString& requestedPath,
 {
     if (image.isNull()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não há imagem para salvar.");
+            *errorMessage = I18n::text("msg.noImageToSave");
         }
         return false;
     }
@@ -25,7 +26,7 @@ bool saveImage(const QImage& image, const QString& requestedPath,
     const QString trimmedPath = requestedPath.trimmed();
     if (trimmedPath.isEmpty() || trimmedPath.endsWith(QLatin1Char('/')) || QFileInfo(trimmedPath).isDir()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Informe um caminho de arquivo válido para salvar a imagem.");
+            *errorMessage = I18n::text("msg.invalidSaveFilePath");
         }
         return false;
     }
@@ -45,7 +46,7 @@ bool saveImage(const QImage& image, const QString& requestedPath,
     const QString format = FileNaming::imageFormatFromExtension(explicitSuffix);
     if (format.isEmpty()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Formato de imagem não suportado (.%1). Use PNG, JPEG ou WebP.")
+            *errorMessage = I18n::text("msg.unsupportedImageFormat")
                                 .arg(explicitSuffix);
         }
         return false;
@@ -53,7 +54,7 @@ bool saveImage(const QImage& image, const QString& requestedPath,
 
     if (!QDir().mkpath(fileInfo.absolutePath())) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível criar a pasta %1.").arg(fileInfo.absolutePath());
+            *errorMessage = I18n::text("msg.cannotCreateFolder").arg(fileInfo.absolutePath());
         }
         return false;
     }
@@ -74,7 +75,7 @@ bool saveImage(const QImage& image, const QString& requestedPath,
     QSaveFile saveFile(path);
     if (!saveFile.open(QIODevice::WriteOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível abrir %1 para gravação: %2")
+            *errorMessage = I18n::text("msg.cannotOpenForWrite")
                                 .arg(path, saveFile.errorString());
         }
         return false;
@@ -83,14 +84,14 @@ bool saveImage(const QImage& image, const QString& requestedPath,
     if (!output.save(&saveFile, saveFormat.toLatin1().constData(), quality)) {
         saveFile.cancelWriting();
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível codificar a imagem em %1.").arg(path);
+            *errorMessage = I18n::text("msg.cannotEncodeImage").arg(path);
         }
         return false;
     }
 
     if (!saveFile.commit()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível concluir a gravação em %1: %2")
+            *errorMessage = I18n::text("msg.cannotFinishWriting")
                                 .arg(path, saveFile.errorString());
         }
         return false;

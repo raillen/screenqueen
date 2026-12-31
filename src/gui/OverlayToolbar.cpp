@@ -1,4 +1,5 @@
 #include "gui/OverlayToolbar.h"
+#include "core/I18n.h"
 
 #include <QConicalGradient>
 #include <QEvent>
@@ -429,7 +430,7 @@ public:
         setCursor(Qt::PointingHandCursor);
         setFocusPolicy(Qt::NoFocus);
         setFixedSize(26, 26);
-        setToolTip(QStringLiteral("Espessura %1 px").arg(strokeWidth));
+        setToolTip(I18n::text("tool.strokeWidthTooltip").arg(strokeWidth));
     }
 
 protected:
@@ -783,7 +784,7 @@ TopHintBar::TopHintBar(QWidget* parent)
     };
     layout->addWidget(new IconWidget(this));
 
-    auto* titleLabel = new QLabel(QStringLiteral("Captura de Tela"), this);
+    auto* titleLabel = new QLabel(I18n::text("overlay.topHintTitle"), this);
     QFont titleFont = titleLabel->font();
     titleFont.setPixelSize(13);
     titleFont.setWeight(QFont::DemiBold);
@@ -808,7 +809,7 @@ TopHintBar::TopHintBar(QWidget* parent)
         "padding: 0px 6px;"));
     layout->addWidget(escapeBadge, 0, Qt::AlignVCenter);
 
-    auto* cancelLabel = new QLabel(QStringLiteral("para cancelar"), this);
+    auto* cancelLabel = new QLabel(I18n::text("overlay.forCancel"), this);
     QFont cancelFont = cancelLabel->font();
     cancelFont.setPixelSize(12);
     cancelLabel->setFont(cancelFont);
@@ -820,7 +821,7 @@ TopHintBar::TopHintBar(QWidget* parent)
     auto* closeButton = new VectorIconButton(OverlayIconKind::Close, this);
     closeButton->setObjectName(QStringLiteral("overlayCloseButton"));
     closeButton->setFixedSize(26, 26);
-    closeButton->setToolTip(QStringLiteral("Cancelar captura (Esc)"));
+    closeButton->setToolTip(I18n::text("overlay.cancelCapture"));
     connect(closeButton, &QPushButton::clicked, this, &TopHintBar::closeRequested);
     layout->addWidget(closeButton);
 
@@ -871,19 +872,19 @@ void ToolOptionsPopover::rebuildControls()
     }
 
     if (m_activeTool == AnnotationTool::Arrow || m_activeTool == AnnotationTool::Line) {
-        auto* arrowButton = new OptionPillButton(QStringLiteral("Seta"), m_activeTool == AnnotationTool::Arrow, this);
-        auto* lineButton = new OptionPillButton(QStringLiteral("Linha"), m_activeTool == AnnotationTool::Line, this);
+        auto* arrowButton = new OptionPillButton(I18n::text("tool.name.arrow"), m_activeTool == AnnotationTool::Arrow, this);
+        auto* lineButton = new OptionPillButton(I18n::text("tool.name.line"), m_activeTool == AnnotationTool::Line, this);
         connect(arrowButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Arrow); });
         connect(lineButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Line); });
         horizontalLayout->addWidget(arrowButton);
         horizontalLayout->addWidget(lineButton);
         horizontalLayout->addWidget(new VerticalDivider(14, this));
     } else if (m_activeTool == AnnotationTool::Rectangle || m_activeTool == AnnotationTool::Ellipse) {
-        auto* rectangleButton = new OptionPillButton(QStringLiteral("Retângulo"),
+        auto* rectangleButton = new OptionPillButton(I18n::text("tool.name.rectangle"),
                                                      m_activeTool == AnnotationTool::Rectangle, this);
-        auto* ellipseButton = new OptionPillButton(QStringLiteral("Elipse"),
+        auto* ellipseButton = new OptionPillButton(I18n::text("tool.name.ellipse"),
                                                    m_activeTool == AnnotationTool::Ellipse, this);
-        auto* fillButton = new OptionPillButton(QStringLiteral("Preencher"), m_fillShapes, this);
+        auto* fillButton = new OptionPillButton(I18n::text("tool.fill"), m_fillShapes, this);
         fillButton->setObjectName(QStringLiteral("popoverFillButton"));
         connect(rectangleButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Rectangle); });
         connect(ellipseButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Ellipse); });
@@ -893,9 +894,9 @@ void ToolOptionsPopover::rebuildControls()
         horizontalLayout->addWidget(fillButton);
         horizontalLayout->addWidget(new VerticalDivider(14, this));
     } else if (m_activeTool == AnnotationTool::Blur || m_activeTool == AnnotationTool::Pixelate) {
-        auto* blurButton = new OptionPillButton(QStringLiteral("Desfoque"),
+        auto* blurButton = new OptionPillButton(I18n::text("tool.name.blur"),
                                                 m_activeTool == AnnotationTool::Blur, this);
-        auto* pixelateButton = new OptionPillButton(QStringLiteral("Pixelação"),
+        auto* pixelateButton = new OptionPillButton(I18n::text("tool.name.pixelate"),
                                                     m_activeTool == AnnotationTool::Pixelate, this);
         connect(blurButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Blur); });
         connect(pixelateButton, &QPushButton::clicked, this, [this]() { emit toolSelected(AnnotationTool::Pixelate); });
@@ -954,15 +955,15 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
     };
 
     registerToolButton(QStringLiteral("toolSelectButton"), AnnotationTool::Select,
-                       OverlayIconKind::SelectPointer, QStringLiteral("Selecionar e mover (V)"));
+                       OverlayIconKind::SelectPointer, I18n::text("tool.select"));
     registerToolButton(QStringLiteral("toolCropButton"), AnnotationTool::Crop,
-                       OverlayIconKind::Crop, QStringLiteral("Redefinir área de captura (C)"));
+                       OverlayIconKind::Crop, I18n::text("tool.cropArea"));
     registerToolButton(QStringLiteral("toolPixelateButton"), AnnotationTool::Pixelate,
-                       OverlayIconKind::Pixelate, QStringLiteral("Pixelação (borrão visual) (X)"));
+                       OverlayIconKind::Pixelate, I18n::text("tool.pixelate"));
 
     m_fullScreenButton = createIconButton(QStringLiteral("toolFullScreenButton"),
                                           OverlayIconKind::FullScreen,
-                                          QStringLiteral("Alternar tela inteira (F)"), kIconButtonSize);
+                                          I18n::text("tool.toggleFullScreen"), kIconButtonSize);
     static_cast<VectorIconButton*>(m_fullScreenButton)->setAccentWhenHighlighted(true);
     connect(m_fullScreenButton, &QPushButton::clicked, this, &FloatingToolbar::fullScreenToggleRequested);
     toolsLayout->addWidget(m_fullScreenButton);
@@ -970,19 +971,19 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
     toolsLayout->addWidget(new VerticalDivider(22, m_toolsGroup));
 
     registerToolButton(QStringLiteral("toolPenButton"), AnnotationTool::Pen,
-                       OverlayIconKind::Pen, QStringLiteral("Caneta (P) · Clique novamente para espessura"));
+                       OverlayIconKind::Pen, I18n::text("tool.penTooltip"));
     registerToolButton(QStringLiteral("toolHighlighterButton"), AnnotationTool::Highlighter,
-                       OverlayIconKind::Highlighter, QStringLiteral("Marca-texto (H) · Clique novamente para espessura"));
+                       OverlayIconKind::Highlighter, I18n::text("tool.highlighterTooltip"));
     registerToolButton(QStringLiteral("toolArrowButton"), AnnotationTool::Arrow,
-                       OverlayIconKind::Arrow, QStringLiteral("Seta (A) / Linha (L) · Clique novamente para opções"));
+                       OverlayIconKind::Arrow, I18n::text("tool.arrowTooltip"));
     registerToolButton(QStringLiteral("toolRectangleButton"), AnnotationTool::Rectangle,
-                       OverlayIconKind::Rectangle, QStringLiteral("Retângulo (R) / Elipse (E) · Clique novamente para opções"));
+                       OverlayIconKind::Rectangle, I18n::text("tool.rectangleTooltip"));
     registerToolButton(QStringLiteral("toolTextButton"), AnnotationTool::Text,
-                       OverlayIconKind::Text, QStringLiteral("Texto (T) · Clique novamente para tamanho"));
+                       OverlayIconKind::Text, I18n::text("tool.textTooltip"));
     registerToolButton(QStringLiteral("toolBlurButton"), AnnotationTool::Blur,
-                       OverlayIconKind::Blur, QStringLiteral("Desfoque (borrão visual) (B) · Clique novamente para opções"));
+                       OverlayIconKind::Blur, I18n::text("tool.blurTooltip"));
     registerToolButton(QStringLiteral("toolMarkerButton"), AnnotationTool::Marker,
-                       OverlayIconKind::Marker, QStringLiteral("Marcador numerado (M)"));
+                       OverlayIconKind::Marker, I18n::text("tool.markerTooltip"));
 
     m_secondaryGroup = new QWidget(this);
     auto* secondaryLayout = new QHBoxLayout(m_secondaryGroup);
@@ -991,7 +992,7 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
 
     auto* rainbow = new ColorSwatchButton(m_activeColor, true, m_secondaryGroup);
     rainbow->setObjectName(QStringLiteral("colorCustomButton"));
-    rainbow->setToolTip(QStringLiteral("Escolher cor personalizada…"));
+    rainbow->setToolTip(I18n::text("tool.customColorTooltip"));
     connect(rainbow, &QPushButton::clicked, this, &FloatingToolbar::customColorRequested);
     m_customColorButton = rainbow;
     secondaryLayout->addWidget(rainbow);
@@ -1008,32 +1009,32 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
     secondaryLayout->addWidget(new VerticalDivider(22, m_secondaryGroup));
 
     m_undoButton = createIconButton(QStringLiteral("toolbarUndoButton"), OverlayIconKind::Undo,
-                                    QStringLiteral("Desfazer (Ctrl+Z)"), kIconButtonSize);
+                                    I18n::text("tool.undoTooltip"), kIconButtonSize);
     connect(m_undoButton, &QPushButton::clicked, this, &FloatingToolbar::undoRequested);
     secondaryLayout->addWidget(m_undoButton);
 
     m_redoButton = createIconButton(QStringLiteral("toolbarRedoButton"), OverlayIconKind::Redo,
-                                    QStringLiteral("Refazer (Ctrl+Shift+Z)"), kIconButtonSize);
+                                    I18n::text("tool.redoTooltip"), kIconButtonSize);
     connect(m_redoButton, &QPushButton::clicked, this, &FloatingToolbar::redoRequested);
     secondaryLayout->addWidget(m_redoButton);
 
     m_clearButton = createIconButton(QStringLiteral("toolbarClearButton"), OverlayIconKind::Clear,
-                                     QStringLiteral("Limpar anotações (reversível com Ctrl+Z)"), kIconButtonSize);
+                                     I18n::text("tool.clearTooltip"), kIconButtonSize);
     connect(m_clearButton, &QPushButton::clicked, this, &FloatingToolbar::clearRequested);
     secondaryLayout->addWidget(m_clearButton);
 
     secondaryLayout->addWidget(new VerticalDivider(22, m_secondaryGroup));
 
     m_copyButton = createActionButton(QStringLiteral("toolbarCopyButton"), OverlayIconKind::Copy,
-                                      QStringLiteral("Copiar"),
-                                      QStringLiteral("Copiar para a área de transferência (Ctrl+C)"), false);
+                                      I18n::text("common.copy"),
+                                      I18n::text("tool.copyTooltip"), false);
     connect(m_copyButton, &QPushButton::clicked, this, &FloatingToolbar::copyRequested);
     secondaryLayout->addWidget(m_copyButton);
 
     secondaryLayout->addSpacing(2);
     m_saveButton = createActionButton(QStringLiteral("toolbarSaveButton"), OverlayIconKind::Save,
-                                      QStringLiteral("Salvar"),
-                                      QStringLiteral("Salvar (Ctrl+S) · Shift+clique ou Ctrl+Shift+S para Salvar como"), false);
+                                      I18n::text("common.save"),
+                                      I18n::text("tool.saveLongTooltip"), false);
     auto* savePill = static_cast<PillActionButton*>(m_saveButton);
     savePill->setShiftClickCallback([this]() { emit saveRequested(true); });
     savePill->setRightClickCallback([this]() { emit saveRequested(true); });
@@ -1041,11 +1042,11 @@ FloatingToolbar::FloatingToolbar(QWidget* parent)
     secondaryLayout->addWidget(m_saveButton);
 
     secondaryLayout->addSpacing(2);
-    m_captureButton = createActionButton(QStringLiteral("toolbarCaptureButton"), OverlayIconKind::Capture,
-                                         QStringLiteral("Capturar"),
-                                         QStringLiteral("Concluir captura (Enter)"), true);
-    connect(m_captureButton, &QPushButton::clicked, this, &FloatingToolbar::captureRequested);
-    secondaryLayout->addWidget(m_captureButton);
+    m_editButton = createActionButton(QStringLiteral("toolbarEditButton"), OverlayIconKind::Pen,
+                                      I18n::text("capture.edit"),
+                                      I18n::text("capture.editTooltip"), true);
+    connect(m_editButton, &QPushButton::clicked, this, &FloatingToolbar::editRequested);
+    secondaryLayout->addWidget(m_editButton);
 
     m_singleRowContainer = new QWidget(this);
     m_singleRowDivider = new VerticalDivider(22, m_singleRowContainer);
@@ -1174,6 +1175,14 @@ QRect FloatingToolbar::toolButtonGeometryInToolbar(AnnotationTool tool) const
         }
     }
     return QRect();
+}
+
+QRect FloatingToolbar::customColorButtonGeometryInToolbar() const
+{
+    if (m_customColorButton == nullptr) {
+        return QRect();
+    }
+    return QRect(m_customColorButton->mapTo(this, QPoint(0, 0)), m_customColorButton->size());
 }
 
 void FloatingToolbar::updateVisualStates()

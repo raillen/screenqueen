@@ -1,4 +1,5 @@
 #include "gui/AnnotationCanvas.h"
+#include "core/I18n.h"
 
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -69,6 +70,61 @@ void AnnotationCanvas::cropToRectangle(const QRect& requestedRectangle)
     update();
     emit viewChanged();
     emit annotationsChanged();
+}
+
+void AnnotationCanvas::applyImageAdjustment(const std::function<QImage(const QImage&)>& transform)
+{
+    if (m_image.isNull() || !transform) {
+        return;
+    }
+    const QImage result = transform(m_image);
+    if (result.isNull()) {
+        return;
+    }
+    pushUndoState();
+    m_image = result;
+    m_redoStates.clear();
+    update();
+    emit viewChanged();
+    emit annotationsChanged();
+}
+
+void AnnotationCanvas::setPreviewImage(const QImage& image)
+{
+    if (image.isNull()) return;
+    if (!m_previewActive) {
+        m_beforePreview = {m_image, m_annotations};
+        m_previewActive = true;
+    }
+    m_image = image;
+    update();
+    emit viewChanged();
+}
+
+void AnnotationCanvas::commitPreviewImage(const QImage& finalImage)
+{
+    if (m_previewActive) {
+        m_undoStates.append(m_beforePreview);
+        m_previewActive = false;
+        m_redoStates.clear();
+    }
+    if (!finalImage.isNull()) {
+        m_image = finalImage;
+    }
+    m_fitMode = true;
+    update();
+    emit viewChanged();
+    emit annotationsChanged();
+}
+
+void AnnotationCanvas::cancelPreviewImage()
+{
+    if (!m_previewActive) return;
+    m_image = m_beforePreview.image;
+    m_annotations = m_beforePreview.annotations;
+    m_previewActive = false;
+    update();
+    emit viewChanged();
 }
 
 bool AnnotationCanvas::hasAnnotations() const
@@ -241,7 +297,7 @@ void AnnotationCanvas::paintEvent(QPaintEvent* event)
 
     if (m_image.isNull()) {
         painter.setPen(QColor(QStringLiteral("#9aa0a6")));
-        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("Nenhuma imagem carregada."));
+        painter.drawText(rect(), Qt::AlignCenter, I18n::text("editor.nothingLoaded"));
         return;
     }
 
@@ -555,8 +611,8 @@ void AnnotationCanvas::cancelDrawing()
 void AnnotationCanvas::addTextAnnotation(const QPointF& imagePoint)
 {
     bool accepted = false;
-    const QString text = QInputDialog::getMultiLineText(this, QStringLiteral("Adicionar texto"),
-                                                        QStringLiteral("Texto da anotação:"), QString(), &accepted);
+    const QString text = QInputDialog::getMultiLineText(this, I18n::text("overlay.addText"),
+                                                        I18n::text("overlay.textPrompt"), QString(), &accepted);
     if (!accepted || text.trimmed().isEmpty()) {
         return;
     }

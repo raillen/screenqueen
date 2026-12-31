@@ -18,6 +18,7 @@ struct ApplicationSettings {
     bool trayEnabled = true;
     int captureDelaySeconds = 0;
     QString theme = QStringLiteral("dark");
+    QString language = QStringLiteral("pt_BR");
     bool showSelectionDimensions = true;
     bool askWhereToSave = false;
 
@@ -29,6 +30,7 @@ struct ApplicationSettings {
     QString monitorShortcut = QStringLiteral("Ctrl+Shift+3");
     QString fullShortcut = QStringLiteral("Ctrl+Shift+4");
     QString openShortcut = QStringLiteral("Ctrl+Shift+0");
+    QString freezeShortcut = QStringLiteral("F9");
 
     static ApplicationSettings createDefault();
     static QString resolveSaveDirectory(const QString& rawDirectory);

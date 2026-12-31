@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="brand/screenqueen-logo-dark.png" alt="ScreenQueen" width="420">
+
 # ScreenQueen
 
 Captura de tela para **niri + Wayland** com seleção interativa em tela cheia, anotações ao vivo, editor completo e configurações integradas na própria janela principal.
@@ -11,6 +13,8 @@ Captura de tela para **niri + Wayland** com seleção interativa em tela cheia, 
 [![CI](https://github.com/raillen/screenqueen/actions/workflows/ci.yml/badge.svg)](https://github.com/raillen/screenqueen/actions/workflows/ci.yml)
 
 <br>
+
+![Banner ScreenQueen](brand/screenqueen-social-banner.png)
 
 ![Janela principal do ScreenQueen — tema escuro](docs/screenshots/captura-escuro.png)
 
@@ -46,6 +50,18 @@ A mesma janela reúne modos de captura, resumo da sessão e as páginas de confi
 | Tema escuro | Tema claro |
 | --- | --- |
 | ![Janela principal no tema escuro](docs/screenshots/captura-escuro.png) | ![Janela principal no tema claro](docs/screenshots/captura-claro.png) |
+
+### Seletor de cores flutuante na barra + botão Editar
+
+Clicar na roda de cores abre um seletor de cores próprio (matiz, saturação, transparência e hex) direto acima da barra flutuante, sem caixa de diálogo modal. O botão **Editar** (ou `Enter`) abre o editor completo com a imagem anotada.
+
+![Seletor de cores flutuante e botão Editar](docs/screenshots/selecao-colorpicker-flutuante.png)
+
+### Editor WYSIWYG: correção de cor e presets de estética
+
+Painel lateral para ajuste de exposição, contraste, saturação, nitidez e temperatura (com presets salvos) e presets estéticos prontos para redes sociais (fundos em gradiente, sombra suave, cantos arredondados e moldura de janela), com persistência de presets personalizados.
+
+![Editor com painel de correção de cor e presets estéticos](docs/screenshots/editor-paineis-estetica.png)
 
 ### Seleção em tela cheia com barra de anotação flutuante
 
@@ -99,6 +115,13 @@ Sem segunda janela: `Geral`, `Opções de captura`, `Salvar e Exportar`, `Atalho
   - atalho para abrir/ativar a janela principal do ScreenQueen;
   - **“Definir como padrão do sistema”**: assume `Print` (região), `Ctrl+Print` (tela focada) e `Alt+Print` (janela), desativando os binds nativos do niri de forma reversível, com backup e restauração pela própria interface.
 - **Janela principal única** para captura e configurações (inclusive em ambientes sem bandeja como niri puro e COSMIC): barra lateral sem páginas repetidas, modos de captura com ícones vetoriais e chips de atalho ao vivo, resumo da sessão, barra de título personalizada e temas `Escuro / Claro / Sistema`, sem exigir StatusNotifierItem.
+- **Botão Editar direto da seleção:** substitui o botão "Capturar" na barra flutuante — abre o editor WYSIWYG completo com todas as ferramentas de anotação, recorte (`C`) e painel de correção de cor com presets.
+- **Captura de rolagem (Scrolling Capture)** (`--mode scroll` ou item *Captura de rolagem*): selecione a área e role a página normalmente; o app amostra os quadros, detecta a pausa/fim do scroll automaticamente e costura a página inteira sem duplicar trechos. Um indicador discreto mostra o estado e aceita `Esc` para cancelar ou `Enter` para concluir na hora.
+- **Captura instantânea de menus e tooltips (Freeze)** (`--mode freeze` ou item *Congelar menu / tooltip*): atalho global próprio (**`F9`** por padrão, configurável em *Atalhos*) captura a tela congelada na hora — sem abrir seletor antes e sem fechar menus suspensos ou tooltips que morrem ao clicar fora.
+- **Presets de estética prontos para compartilhar (CleanShot / Shots.so):** gradientes de fundo, cantos arredondados, sombra suave e moldura de janela; suporta salvar presets estéticos personalizados e ajustes de cor personalizados.
+- **Interface tokenizada com YAML + Inglês:** todos os textos da interface vivem em `translations/pt_BR.yaml` e `translations/en_US.yaml` (parser YAML próprio, sem dependências externas). Troque o idioma ao vivo em **Geral → Idioma** (Português ou English); o idioma escolhido é salvo na configuração.
+- **Plano de captura de vídeo:** arquitetura planejada em [`docs/PLANO_VIDEO.md`](docs/PLANO_VIDEO.md) (usando `wf-recorder` + `ffmpeg`).
+
 - **Ícone na bandeja** (StatusNotifierItem), quando o shell oferece suporte, com menu de captura, configurações e saída.
 - **CLI** para atalhos e scripts, além da interface.
 - **Testes** de núcleo e de GUI (geometria, configuração, niri, gravação atômica PNG/JPEG/WebP, captura da tela focada, atalhos, anotações, overlay interativo, texto inline, cancelamento seguro, recorte, desfoque e salvamento).
@@ -158,6 +181,7 @@ Depois, abra **Atalhos** na barra lateral da janela principal e clique em **Inst
 | Capturar monitor | `Ctrl+Shift+3` |
 | Capturar todas as telas | `Ctrl+Shift+4` |
 | Abrir o ScreenQueen | `Ctrl+Shift+0` |
+| Congelar menu / tooltip (captura instantânea) | `F9` |
 
 Os atalhos são editáveis e podem ficar vazios (não são instalados). O instalador recusa atalhos já usados no `config.kdl`, insere os binds dentro da seção `binds { }` e nunca sobrescreve o arquivo sem backup.
 
@@ -176,7 +200,7 @@ O atalho **Abrir o ScreenQueen** (padrão `Ctrl+Shift+0`) é instalado junto com
 ## Linha de comando
 
 ```text
-screenqueen capture [--mode region|window|monitor|screen|full]
+screenqueen capture [--mode region|window|monitor|screen|full|scroll|freeze]
                     [--region "x,y wxh"]
                     [--output NOME-DO-MONITOR]
                     [--window-id ID]
@@ -193,6 +217,8 @@ screenqueen tray [--no-tray] [--autostart]
 - `capture --mode window` abre o seletor de janela do niri; com `--window-id`, captura direto.
 - `capture --mode monitor` abre o seletor de monitor; com `--output`, captura direto.
 - `capture --mode screen` captura a tela focada sem abrir seletor; aceita `--output` para escolher a tela.
+- `capture --mode freeze` captura imediatamente a tela com menus/tooltips abertos e abre a seleção sobre os pixels congelados.
+- `capture --mode scroll` seleciona a área e captura por rolagem, costurando sem duplicatas e parando ao final do scroll.
 - `--delay 3` espera três segundos antes de abrir o seletor; o padrão vem das configurações.
 - `--no-editor` salva direto na pasta configurada, imprime o caminho no stdout e não abre o editor.
 - `window` abre a janela principal sem depender de bandeja.
@@ -213,6 +239,10 @@ src/core/
   ShortcutInstaller.*     instalação/remoção com backup e recarga
   DesktopIntegration.*    autostart, clipboard, notificações
   FileNaming.*            caminhos, strftime e unicidade de nomes
+  I18n.*                  catálogo de strings em YAML e idioma ativo (pt_BR / en_US)
+  ScrollStitcher.*        costura vertical removendo sobreposição sem cortes duplicados
+  ScrollCaptureSession.*  sessão de captura por rolagem com detecção de pausa/fim
+  ImageStyling.*          correção de cor, presets estéticos e persistência de presets
   ProcessRunner.*         execução controlada de processos externos
 src/gui/
   AnnotationDocument.*    modelo compartilhado, efeitos e renderização de anotações
@@ -225,6 +255,7 @@ src/gui/
   SettingsWidgets.*       controles do painel (toggles, tema, chips de atalho, sidebar, barra de título)
   SettingsPanel.*         páginas de configuração embutidas na janela principal (Geral, Opções de captura, Salvar e Exportar, Atalhos, Anotações)
   TrayApplication.*       bandeja, fallback de janela e atalhos de menu
+translations/           catálogos pt_BR.yaml e en_US.yaml (embutidos via Qt Resource)
 tests/test_core.cpp       testes do núcleo
 tests/test_gui.cpp        testes de GUI (offscreen)
 ```
@@ -245,7 +276,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Contagem atual: **27 testes de núcleo** e **37 testes de GUI** passando (`ctest` 100%).
+Contagem atual: **34 funções de teste de núcleo** (`36 passed` no QtTest com init/cleanup) e **39 funções de teste de GUI** (`41 passed` no QtTest com init/cleanup) — `ctest` 100% passando.
 
 ## Limitações conhecidas
 
@@ -263,6 +294,15 @@ Contagem atual: **27 testes de núcleo** e **37 testes de GUI** passando (`ctest
 ## Contribuindo
 
 Contribuições são bem-vindas. Leia [CONTRIBUTING.md](CONTRIBUTING.md) e as regras do projeto em [AGENTS.md](AGENTS.md) antes de abrir um Pull Request. Reporte problemas em [Issues](https://github.com/raillen/screenqueen/issues).
+
+## Marca e divulgação
+
+Os arquivos vetoriais e PNG do logo estão em [`brand/`](brand):
+
+- `brand/screenqueen-social-banner.png` (1200×630, ideal para GitHub/redes);
+- `brand/screenqueen-logo-transparent.png`, `screenqueen-logo-white-bg.png` e `screenqueen-logo-dark.png` (coroa + wordmark);
+- `brand/screenqueen-mark-black-1024.png` e `screenqueen-mark-white-1024.png` (só a coroa em 1024×1024);
+- `brand/screenqueen-icon-512.png` (ícone do app, também usado em `resources/screenqueen.png` e `resources/screenqueen.svg`).
 
 ## Licença
 

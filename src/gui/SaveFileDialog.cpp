@@ -1,4 +1,5 @@
 #include "gui/SaveFileDialog.h"
+#include "core/I18n.h"
 
 #include "core/FileNaming.h"
 
@@ -20,7 +21,7 @@ QString chooseSaveImagePath(QWidget* parent, const QString& defaultPath, const Q
     }
 
     QString selectedFilter = preferredFilter;
-    const QString path = QFileDialog::getSaveFileName(parent, QStringLiteral("Salvar como"), defaultPath,
+    const QString path = QFileDialog::getSaveFileName(parent, I18n::text("common.saveAs"), defaultPath,
                                                       filters.join(QStringLiteral(";;")),
                                                       &selectedFilter);
     if (path.isEmpty()) {

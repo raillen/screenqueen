@@ -1,4 +1,5 @@
 #include "gui/TrayApplication.h"
+#include "core/I18n.h"
 
 #include "gui/ControlWindow.h"
 
@@ -37,7 +38,7 @@ bool TrayApplication::start(const TrayStartOptions& options, QString* errorMessa
             // Stale lock from a previous crash; continue.
         } else {
             if (errorMessage != nullptr) {
-                *errorMessage = QStringLiteral("O ScreenQueen já está em execução (bandeja ou janela de controle).");
+                *errorMessage = I18n::text("banner.alreadyRunning");
             }
             return false;
         }
@@ -80,14 +81,14 @@ void TrayApplication::createControlWindow()
     const QString statusMessage = m_trayIcon != nullptr
         ? QString()
         : (m_settings.trayEnabled
-               ? QStringLiteral("Bandeja do sistema indisponível neste ambiente (niri puro ou COSMIC). "
-                                "Esta janela de controle substitui o ícone da bandeja.")
-               : QStringLiteral("Ícone da bandeja desativado nas configurações; esta é a janela de controle."));
+               ? I18n::text("banner.trayUnavailable")
+               : I18n::text("banner.trayDisabled"));
     m_controlWindow = new ControlWindow(m_settings, statusMessage, m_repository);
     connect(m_controlWindow, &ControlWindow::captureRequested, this, &TrayApplication::spawnCapture);
     connect(m_controlWindow, &ControlWindow::settingsApplied, this, [this](const ApplicationSettings& applied) {
         m_settings = applied;
         m_settings.validate();
+        I18n::setLanguage(m_settings.language);
         updateMenu();
     });
     m_controlWindow->setCloseHidesToTray(m_trayIcon != nullptr);
@@ -103,7 +104,7 @@ void TrayApplication::createTray()
     updateMenu();
 
     m_trayIcon = new QSystemTrayIcon(QIcon(QStringLiteral(":/icons/screenqueen.svg")), this);
-    m_trayIcon->setToolTip(QStringLiteral("ScreenQueen — captura de tela com anotações"));
+    m_trayIcon->setToolTip(I18n::text("app.tooltip"));
     m_trayIcon->setContextMenu(m_menu);
     m_trayIcon->show();
 
@@ -131,17 +132,17 @@ void TrayApplication::updateMenu()
         return action;
     };
 
-    addCaptureAction(QStringLiteral("Capturar região (%1)").arg(m_settings.regionShortcut), CaptureMode::Region);
-    addCaptureAction(QStringLiteral("Capturar janela (%1)").arg(m_settings.windowShortcut), CaptureMode::Window);
-    addCaptureAction(QStringLiteral("Capturar monitor (%1)").arg(m_settings.monitorShortcut), CaptureMode::Monitor);
-    addCaptureAction(QStringLiteral("Capturar todas as telas (%1)").arg(m_settings.fullShortcut), CaptureMode::Full);
+    addCaptureAction(I18n::text("capture.regionWithShortcut").arg(m_settings.regionShortcut), CaptureMode::Region);
+    addCaptureAction(I18n::text("capture.windowWithShortcut").arg(m_settings.windowShortcut), CaptureMode::Window);
+    addCaptureAction(I18n::text("capture.monitorWithShortcut").arg(m_settings.monitorShortcut), CaptureMode::Monitor);
+    addCaptureAction(I18n::text("capture.allScreensWithShortcut").arg(m_settings.fullShortcut), CaptureMode::Full);
 
     m_menu->addSeparator();
-    QAction* settingsAction = m_menu->addAction(QStringLiteral("Configurações…"));
+    QAction* settingsAction = m_menu->addAction(I18n::text("settings.ellipsis"));
     connect(settingsAction, &QAction::triggered, this, &TrayApplication::openSettings);
 
     m_menu->addSeparator();
-    QAction* quitAction = m_menu->addAction(QStringLiteral("Sair"));
+    QAction* quitAction = m_menu->addAction(I18n::text("common.quit"));
     connect(quitAction, &QAction::triggered, m_application, &QApplication::quit);
 }
 
@@ -166,7 +167,7 @@ void TrayApplication::spawnCapture(CaptureMode mode)
     const bool started = QProcess::startDetached(QCoreApplication::applicationFilePath(), arguments);
     if (!started && m_trayIcon != nullptr) {
         m_trayIcon->showMessage(QStringLiteral("ScreenQueen"),
-                                QStringLiteral("Não foi possível iniciar a captura."),
+                                I18n::text("capture.couldNotStart"),
                                 QSystemTrayIcon::Warning);
     }
 }

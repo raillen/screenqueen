@@ -1,4 +1,5 @@
 #include "gui/ControlWindow.h"
+#include "core/I18n.h"
 #include "gui/SettingsPanel.h"
 
 #include "core/FileNaming.h"
@@ -22,6 +23,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -263,15 +265,15 @@ private:
 QString pageTitleForControl(ControlWindow::Page page)
 {
     switch (page) {
-    case ControlWindow::Page::Capture: return QStringLiteral("Captura");
-    case ControlWindow::Page::General: return QStringLiteral("Geral");
-    case ControlWindow::Page::CaptureSettings: return QStringLiteral("Opções de captura");
-    case ControlWindow::Page::Storage: return QStringLiteral("Salvar e Exportar");
-    case ControlWindow::Page::Shortcuts: return QStringLiteral("Atalhos");
-    case ControlWindow::Page::Annotations: return QStringLiteral("Anotações");
-    case ControlWindow::Page::About: return QStringLiteral("Sobre");
+    case ControlWindow::Page::Capture: return I18n::text("nav.capture");
+    case ControlWindow::Page::General: return I18n::text("nav.general");
+    case ControlWindow::Page::CaptureSettings: return I18n::text("nav.captureOptions");
+    case ControlWindow::Page::Storage: return I18n::text("nav.saveExport");
+    case ControlWindow::Page::Shortcuts: return I18n::text("nav.shortcuts");
+    case ControlWindow::Page::Annotations: return I18n::text("nav.annotations");
+    case ControlWindow::Page::About: return I18n::text("nav.about");
     }
-    return QStringLiteral("Captura");
+    return I18n::text("nav.capture");
 }
 
 QString formatSummaryText(const ApplicationSettings& settings)
@@ -281,8 +283,8 @@ QString formatSummaryText(const ApplicationSettings& settings)
         ? formatName
         : QStringLiteral("%1 (%2%)").arg(formatName).arg(settings.imageQuality);
     const QString delayPart = (settings.captureDelaySeconds > 0)
-        ? QStringLiteral("%1 s de atraso").arg(settings.captureDelaySeconds)
-        : QStringLiteral("Sem atraso");
+        ? I18n::text("capture.delaySeconds").arg(settings.captureDelaySeconds)
+        : I18n::text("capture.noDelay");
     return QStringLiteral("%1 · %2").arg(qualityPart, delayPart);
 }
 
@@ -290,13 +292,13 @@ QString behaviorSummaryText(const ApplicationSettings& settings)
 {
     QStringList parts;
     parts.append(settings.openEditorAfterCapture
-                     ? QStringLiteral("Anotações ativas")
-                     : QStringLiteral("Salvar direto"));
+                     ? I18n::text("capture.annotationsActive")
+                     : I18n::text("capture.saveDirect"));
     if (settings.copyAfterCapture) {
-        parts.append(QStringLiteral("Copiar automático"));
+        parts.append(I18n::text("capture.autoCopy"));
     }
     if (settings.includeCursor) {
-        parts.append(QStringLiteral("Com cursor"));
+        parts.append(I18n::text("capture.withCursor"));
     }
     return parts.join(QStringLiteral(" · "));
 }
@@ -312,15 +314,60 @@ ControlWindow::ControlWindow(const ApplicationSettings& settings, const QString&
 {
     m_settings.validate();
     setObjectName(QStringLiteral("controlWindow"));
-    setWindowTitle(QStringLiteral("ScreenQueen — Captura de Tela"));
+    setWindowTitle(I18n::text("app.windowTitle"));
     setWindowIcon(QIcon(QStringLiteral(":/icons/screenqueen.svg")));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     SettingsTheme::installFramelessResizeSupport(this);
     setMinimumSize(780, 560);
     resize(920, 720);
+    m_lastStatusMessage = statusMessage;
     createInterface(statusMessage);
     refreshContent();
     applyTheme(m_settings.theme);
+}
+
+
+void ControlWindow::rebuildInterfaceForLanguage()
+{
+    m_settings.language = I18n::currentLanguage();
+    const Page targetPage = m_currentPageIndex;
+    const Page enumCapture = Page::Capture;
+
+    // Localiza o body antigo (segundo item do rootLayout do m_chromeRoot: 0 = titleBar, 1 = body)
+    QWidget* oldBody = nullptr;
+    if (m_chromeRoot != nullptr && m_chromeRoot->layout() != nullptr
+        && m_chromeRoot->layout()->itemAt(1) != nullptr) {
+        oldBody = m_chromeRoot->layout()->itemAt(1)->widget();
+    }
+    if (oldBody != nullptr) {
+        oldBody->hide();
+        oldBody->setObjectName(QStringLiteral("retiredBody"));
+        // Remove do layout via takeAt antes de desanexar (sem deletar QLayout manualmente)
+        m_chromeRoot->layout()->removeWidget(oldBody);
+        oldBody->setParent(nullptr);
+        oldBody->deleteLater();
+    }
+
+    m_navButtons.clear();
+    m_modeButtons.clear();
+    m_stack = nullptr;
+    m_settingsPanel = nullptr;
+    m_settingsActionButtons = nullptr;
+    m_statusBanner = nullptr;
+    m_statusLabel = nullptr;
+    m_folderPathEdit = nullptr;
+    m_formatSummaryLabel = nullptr;
+    m_behaviorSummaryLabel = nullptr;
+
+    // Reutiliza m_chromeRoot e m_titleBar existentes, recriando somente o conteúdo interno (body)
+    if (m_titleBar != nullptr) {
+        m_titleBar->setTitle(I18n::text("app.windowTitle"));
+    }
+    createInterfaceBody(m_lastStatusMessage);
+    refreshContent();
+    applyTheme(m_settings.theme);
+    (void)enumCapture;
+    navigateToPage(targetPage);
 }
 
 QWidget* ControlWindow::makeSectionHeading(const QString& text, QWidget* parent)
@@ -375,7 +422,7 @@ void ControlWindow::createInterface(const QString& statusMessage)
     rootLayout->setContentsMargins(0, 0, 0, 0);
     rootLayout->setSpacing(0);
 
-    m_titleBar = new SettingsTitleBar(QStringLiteral("ScreenQueen — Captura de Tela"), m_chromeRoot);
+    m_titleBar = new SettingsTitleBar(I18n::text("app.windowTitle"), m_chromeRoot);
     connect(m_titleBar, &SettingsTitleBar::minimizeRequested, this, &QWidget::showMinimized);
     connect(m_titleBar, &SettingsTitleBar::maximizeToggleRequested, this, [this]() {
         if (isMaximized()) {
@@ -387,6 +434,13 @@ void ControlWindow::createInterface(const QString& statusMessage)
     connect(m_titleBar, &SettingsTitleBar::closeRequested, this, &QWidget::close);
     rootLayout->addWidget(m_titleBar);
 
+    createInterfaceBody(statusMessage);
+    navigateToPage(Page::Capture);
+}
+
+void ControlWindow::createInterfaceBody(const QString& statusMessage)
+{
+    auto* rootLayout = qobject_cast<QVBoxLayout*>(m_chromeRoot->layout());
     auto* body = new QWidget(m_chromeRoot);
     auto* bodyLayout = new QHBoxLayout(body);
     bodyLayout->setContentsMargins(0, 0, 0, 0);
@@ -405,13 +459,13 @@ void ControlWindow::createInterface(const QString& statusMessage)
         SettingsIconKind icon;
         QString label;
     } navEntries[] = {
-        {Page::Capture, SettingsIconKind::Camera, QStringLiteral("Captura")},
-        {Page::General, SettingsIconKind::Gear, QStringLiteral("Geral")},
-        {Page::CaptureSettings, SettingsIconKind::FocusedScreen, QStringLiteral("Opções de captura")},
-        {Page::Storage, SettingsIconKind::Save, QStringLiteral("Salvar e Exportar")},
-        {Page::Shortcuts, SettingsIconKind::Keyboard, QStringLiteral("Atalhos")},
-        {Page::Annotations, SettingsIconKind::Pen, QStringLiteral("Anotações")},
-        {Page::About, SettingsIconKind::Info, QStringLiteral("Sobre")},
+        {Page::Capture, SettingsIconKind::Camera, I18n::text("nav.capture")},
+        {Page::General, SettingsIconKind::Gear, I18n::text("nav.general")},
+        {Page::CaptureSettings, SettingsIconKind::FocusedScreen, I18n::text("nav.captureOptions")},
+        {Page::Storage, SettingsIconKind::Save, I18n::text("nav.saveExport")},
+        {Page::Shortcuts, SettingsIconKind::Keyboard, I18n::text("nav.shortcuts")},
+        {Page::Annotations, SettingsIconKind::Pen, I18n::text("nav.annotations")},
+        {Page::About, SettingsIconKind::Info, I18n::text("nav.about")},
     };
 
     for (const NavEntry& entry : navEntries) {
@@ -435,7 +489,7 @@ void ControlWindow::createInterface(const QString& statusMessage)
     auto* headerLayout = new QVBoxLayout(headerWrapper);
     headerLayout->setContentsMargins(28, 14, 28, 0);
     headerLayout->setSpacing(10);
-    m_pageTitleLabel = new QLabel(QStringLiteral("Captura"), headerWrapper);
+    m_pageTitleLabel = new QLabel(I18n::text("nav.capture"), headerWrapper);
     m_pageTitleLabel->setObjectName(QStringLiteral("pageTitleLabel"));
     headerLayout->addWidget(m_pageTitleLabel);
     auto* headerDivider = new QFrame(headerWrapper);
@@ -462,12 +516,20 @@ void ControlWindow::createInterface(const QString& statusMessage)
         emit settingsApplied(m_settings);
     });
     connect(m_settingsPanel, &SettingsPanel::themePreviewChanged, this, &ControlWindow::applyTheme);
+    connect(m_settingsPanel, &SettingsPanel::languageChanged, this, [this](const QString& language) {
+        // Adia reconstrução para depois do retorno do sinal: evita destruir o widget que emitiu o evento
+        m_settings.language = language;
+        QTimer::singleShot(0, this, [this, language]() {
+            m_settings.language = language;
+            rebuildInterfaceForLanguage();
+        });
+    });
+
     connect(m_settingsPanel, &SettingsPanel::statusMessageChanged, this, [this](const QString& message) {
         m_footerStatusLabel->setText(message);
     });
     connect(m_settingsPanel, &SettingsPanel::requestCloseSettings, this, [this]() {
-        navigateToPage(Page::Capture);
-    });
+        });
 
     auto* footer = new QWidget(contentPane);
     footer->setObjectName(QStringLiteral("settingsFooter"));
@@ -478,7 +540,7 @@ void ControlWindow::createInterface(const QString& statusMessage)
     footerLayout->setContentsMargins(24, 8, 24, 8);
     footerLayout->setSpacing(10);
 
-    auto* footerLabel = new QLabel(QStringLiteral("Pronto para capturar · niri + Wayland"), footer);
+    auto* footerLabel = new QLabel(I18n::text("capture.readyStatus"), footer);
     footerLabel->setObjectName(QStringLiteral("footerStatusLabel"));
     footerLabel->setWordWrap(true);
     footerLabel->setMinimumWidth(0);
@@ -489,19 +551,19 @@ void ControlWindow::createInterface(const QString& statusMessage)
     m_settingsActionButtons = new QDialogButtonBox(
         QDialogButtonBox::RestoreDefaults | QDialogButtonBox::Save | QDialogButtonBox::Apply, footer);
     auto* resetButton = m_settingsActionButtons->button(QDialogButtonBox::RestoreDefaults);
-    resetButton->setText(QStringLiteral("Redefinir"));
+    resetButton->setText(I18n::text("common.reset"));
     resetButton->setIcon(QIcon());
     resetButton->setObjectName(QStringLiteral("ghostFooterButton"));
     resetButton->setCursor(Qt::PointingHandCursor);
 
     QPushButton* saveButton = m_settingsActionButtons->button(QDialogButtonBox::Save);
-    saveButton->setText(QStringLiteral("Salvar"));
+    saveButton->setText(I18n::text("common.save"));
     saveButton->setIcon(QIcon());
     saveButton->setObjectName(QStringLiteral("primaryFooterButton"));
     saveButton->setCursor(Qt::PointingHandCursor);
 
     QPushButton* applyButton = m_settingsActionButtons->button(QDialogButtonBox::Apply);
-    applyButton->setText(QStringLiteral("Aplicar"));
+    applyButton->setText(I18n::text("common.apply"));
     applyButton->setIcon(QIcon());
     applyButton->setObjectName(QStringLiteral("primaryFooterButton"));
     applyButton->setCursor(Qt::PointingHandCursor);
@@ -511,7 +573,7 @@ void ControlWindow::createInterface(const QString& statusMessage)
     connect(applyButton, &QPushButton::clicked, m_settingsPanel, &SettingsPanel::applySettings);
     footerLayout->addWidget(m_settingsActionButtons, 0, Qt::AlignRight | Qt::AlignVCenter);
 
-    m_quickCaptureButton = new QPushButton(QStringLiteral("Nova captura"), footer);
+    m_quickCaptureButton = new QPushButton(I18n::text("capture.newCapture"), footer);
     m_quickCaptureButton->setObjectName(QStringLiteral("quickCaptureButton"));
     m_quickCaptureButton->setProperty("buttonRole", QStringLiteral("primary"));
     m_quickCaptureButton->setCursor(Qt::PointingHandCursor);
@@ -525,8 +587,8 @@ void ControlWindow::createInterface(const QString& statusMessage)
     bodyLayout->addWidget(contentPane, 1);
     rootLayout->addWidget(body, 1);
 
-    navigateToPage(Page::Capture);
 }
+
 
 QWidget* ControlWindow::createCapturePage(const QString& statusMessage)
 {
@@ -555,7 +617,7 @@ QWidget* ControlWindow::createCapturePage(const QString& statusMessage)
     m_statusBanner->setVisible(!statusMessage.trimmed().isEmpty());
     layout->addWidget(m_statusBanner);
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Modos de Captura"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("capture.modesHeading"), content));
 
     auto addModeRow = [this, content, layout](const QString& objectName, SettingsIconKind icon,
                                               const QString& title, const QString& description,
@@ -570,27 +632,35 @@ QWidget* ControlWindow::createCapturePage(const QString& statusMessage)
 
     m_regionButton = addModeRow(
         QStringLiteral("captureRegionButton"), SettingsIconKind::Region,
-        QStringLiteral("Capturar região"), QStringLiteral("Selecione uma área e anote ao vivo"),
+        I18n::text("capture.region"), I18n::text("capture.regionDesc"),
         QString(), CaptureMode::Region);
     m_windowButton = addModeRow(
         QStringLiteral("captureWindowButton"), SettingsIconKind::Window,
-        QStringLiteral("Capturar janela"), QStringLiteral("Escolha uma janela pelo seletor do niri"),
+        I18n::text("capture.window"), I18n::text("capture.windowDesc"),
         QString(), CaptureMode::Window);
     m_monitorButton = addModeRow(
         QStringLiteral("captureMonitorButton"), SettingsIconKind::Monitor,
-        QStringLiteral("Capturar monitor"), QStringLiteral("Capture um monitor específico por clique"),
+        I18n::text("capture.monitor"), I18n::text("capture.monitorDesc"),
         QString(), CaptureMode::Monitor);
     m_screenButton = addModeRow(
         QStringLiteral("captureScreenButton"), SettingsIconKind::FocusedScreen,
-        QStringLiteral("Capturar tela focada"), QStringLiteral("Captura imediata do monitor atual"),
-        QStringLiteral("Direto"), CaptureMode::Screen);
+        I18n::text("capture.focusedScreen"), I18n::text("capture.focusedScreenDesc"),
+        I18n::text("common.direct"), CaptureMode::Screen);
     m_fullButton = addModeRow(
         QStringLiteral("captureFullButton"), SettingsIconKind::AllScreens,
-        QStringLiteral("Capturar todas as telas"), QStringLiteral("Reúne todos os monitores em uma imagem"),
+        I18n::text("capture.allScreens"), I18n::text("capture.allScreensDesc"),
         QString(), CaptureMode::Full);
+    m_scrollingButton = addModeRow(
+        QStringLiteral("captureScrollingButton"), SettingsIconKind::Monitor,
+        I18n::text("capture.scrollingMode"), I18n::text("capture.scrollingDesc"),
+        QStringLiteral("Scroll"), CaptureMode::Scrolling);
+    m_freezeButton = addModeRow(
+        QStringLiteral("captureFreezeButton"), SettingsIconKind::Camera,
+        I18n::text("capture.freezeMode"), I18n::text("capture.freezeDesc"),
+        m_settings.freezeShortcut, CaptureMode::Freeze);
 
     layout->addSpacing(4);
-    layout->addWidget(makeSectionHeading(QStringLiteral("Resumo da Sessão"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("capture.sessionSummary"), content));
 
     auto* folderPill = new QWidget(content);
     folderPill->setObjectName(QStringLiteral("sessionFolderPill"));
@@ -607,27 +677,27 @@ QWidget* ControlWindow::createCapturePage(const QString& statusMessage)
     m_folderPathEdit->setObjectName(QStringLiteral("saveDirectoryEdit"));
     m_folderPathEdit->setMinimumWidth(0);
     m_folderPathEdit->setReadOnly(true);
-    m_folderPathEdit->setAccessibleName(QStringLiteral("Pasta padrão"));
-    auto* openFolderButton = new QPushButton(QStringLiteral("Abrir"), folderPill);
+    m_folderPathEdit->setAccessibleName(I18n::text("capture.defaultFolder"));
+    auto* openFolderButton = new QPushButton(I18n::text("common.open"), folderPill);
     openFolderButton->setObjectName(QStringLiteral("sessionOpenFolderButton"));
     openFolderButton->setProperty("buttonRole", QStringLiteral("secondary"));
-    openFolderButton->setAccessibleName(QStringLiteral("Abrir pasta padrão"));
+    openFolderButton->setAccessibleName(I18n::text("common.openDefaultFolder"));
     openFolderButton->setCursor(Qt::PointingHandCursor);
     folderLayout->addWidget(folderIcon);
     folderLayout->addWidget(m_folderPathEdit, 1);
     folderLayout->addWidget(openFolderButton);
     connect(openFolderButton, &QPushButton::clicked, this, &ControlWindow::openCapturesFolder);
-    layout->addWidget(makeInfoRow(QStringLiteral("Pasta padrão"), folderPill, content, true, m_folderPathEdit));
+    layout->addWidget(makeInfoRow(I18n::text("capture.defaultFolder"), folderPill, content, true, m_folderPathEdit));
 
     m_formatSummaryLabel = new QLabel(content);
     m_formatSummaryLabel->setObjectName(QStringLiteral("sessionValueLabel"));
     m_formatSummaryLabel->setTextFormat(Qt::PlainText);
-    layout->addWidget(makeInfoRow(QStringLiteral("Formato e atraso"), m_formatSummaryLabel, content));
+    layout->addWidget(makeInfoRow(I18n::text("capture.formatAndDelay"), m_formatSummaryLabel, content));
 
     m_behaviorSummaryLabel = new QLabel(content);
     m_behaviorSummaryLabel->setObjectName(QStringLiteral("sessionValueLabel"));
     m_behaviorSummaryLabel->setTextFormat(Qt::PlainText);
-    layout->addWidget(makeInfoRow(QStringLiteral("Ao capturar"), m_behaviorSummaryLabel, content));
+    layout->addWidget(makeInfoRow(I18n::text("capture.afterCapture"), m_behaviorSummaryLabel, content));
 
     layout->addStretch(1);
     scroll->setWidget(content);
@@ -650,8 +720,7 @@ QWidget* ControlWindow::createAboutPage()
 
     layout->addWidget(SettingsTheme::createAboutCard(
         m_repository.configurationFilePath(),
-        QStringLiteral("Captura de tela para niri + Wayland com seleção interativa, anotações ao vivo, "
-                       "barra flutuante, gravação atômica (PNG/JPEG/WebP) e integração reversível de atalhos."),
+        I18n::text("app.descriptionShort"),
         content));
 
     layout->addStretch(1);
@@ -667,6 +736,7 @@ bool ControlWindow::isSettingsPage(Page page) const
 
 void ControlWindow::navigateToPage(Page page)
 {
+    m_currentPageIndex = page;
     const bool leavingSettings = isSettingsPage(Page(static_cast<int>(m_stack->currentIndex())))
         && !isSettingsPage(page);
     if (leavingSettings && m_settingsPanel != nullptr) {
@@ -685,11 +755,11 @@ void ControlWindow::navigateToPage(Page page)
     m_settingsActionButtons->setVisible(settingsMode);
     m_quickCaptureButton->setVisible(!settingsMode);
     if (settingsMode) {
-        m_footerStatusLabel->setText(QStringLiteral("Aplicar grava e permanece aqui · Salvar grava e volta para Captura."));
+        m_footerStatusLabel->setText(I18n::text("settings.footerHint"));
     } else if (page == Page::About) {
-        m_footerStatusLabel->setText(QStringLiteral("ScreenQueen · niri + Wayland"));
+        m_footerStatusLabel->setText(I18n::text("app.tagline"));
     } else {
-        m_footerStatusLabel->setText(QStringLiteral("Pronto para capturar · niri + Wayland"));
+        m_footerStatusLabel->setText(I18n::text("capture.readyStatus"));
     }
 }
 
@@ -739,6 +809,8 @@ void ControlWindow::refreshContent()
     static_cast<CaptureModeRowButton*>(m_monitorButton)->setShortcutText(m_settings.monitorShortcut);
     static_cast<CaptureModeRowButton*>(m_screenButton)->setShortcutText(QString());
     static_cast<CaptureModeRowButton*>(m_fullButton)->setShortcutText(m_settings.fullShortcut);
+    if (m_scrollingButton != nullptr) static_cast<CaptureModeRowButton*>(m_scrollingButton)->setShortcutText(QStringLiteral("Auto"));
+    if (m_freezeButton != nullptr) static_cast<CaptureModeRowButton*>(m_freezeButton)->setShortcutText(m_settings.freezeShortcut);
 
     if (m_folderPathEdit != nullptr) {
         m_folderPathEdit->setText(ApplicationSettings::resolveSaveDirectory(m_settings.saveDirectory));
@@ -756,13 +828,13 @@ void ControlWindow::openCapturesFolder()
 {
     const QString folder = ApplicationSettings::resolveSaveDirectory(m_settings.saveDirectory);
     if (!QDir(folder).exists()) {
-        SettingsTheme::showPlainMessage(this, QMessageBox::Warning, QStringLiteral("Abrir pasta"),
-                                        QStringLiteral("A pasta %1 ainda não existe.").arg(folder));
+        SettingsTheme::showPlainMessage(this, QMessageBox::Warning, I18n::text("common.openFolder"),
+                                        I18n::text("settings.folderDoesNotExist").arg(folder));
         return;
     }
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder))) {
-        SettingsTheme::showPlainMessage(this, QMessageBox::Warning, QStringLiteral("Abrir pasta"),
-                                        QStringLiteral("Não foi possível abrir a pasta %1.").arg(folder));
+        SettingsTheme::showPlainMessage(this, QMessageBox::Warning, I18n::text("common.openFolder"),
+                                        I18n::text("settings.cannotOpenFolder").arg(folder));
     }
 }
 
@@ -786,8 +858,8 @@ bool ControlWindow::confirmDraftDiscard()
         return true;
     }
     const QMessageBox::StandardButton answer = SettingsTheme::showPlainMessage(
-        this, QMessageBox::Question, QStringLiteral("Alterações não aplicadas"),
-        QStringLiteral("Descartar as alterações ainda não aplicadas?"),
+        this, QMessageBox::Question, I18n::text("settings.unsavedTitle"),
+        I18n::text("settings.unsavedDiscard"),
         QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel);
     return answer == QMessageBox::Discard;
 }

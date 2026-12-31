@@ -1,5 +1,11 @@
 <RCC>
     <qresource prefix="/icons">
         <file>screenqueen.svg</file>
+        <file>screenqueen.png</file>
+        <file>screenqueen-mark.svg</file>
+    </qresource>
+    <qresource prefix="/i18n">
+        <file alias="pt_BR.yaml">../translations/pt_BR.yaml</file>
+        <file alias="en_US.yaml">../translations/en_US.yaml</file>
     </qresource>
 </RCC>

@@ -11,6 +11,7 @@ struct ShortcutBindings {
     QString monitor;
     QString full;
     QString open;
+    QString freeze;
 
     QStringList all() const;
 };

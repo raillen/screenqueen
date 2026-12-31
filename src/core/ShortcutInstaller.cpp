@@ -1,4 +1,5 @@
 #include "core/ShortcutInstaller.h"
+#include "core/I18n.h"
 
 #include "core/ProcessRunner.h"
 
@@ -14,7 +15,7 @@ ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& binding
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);
     if (path.isEmpty()) {
-        result.message = QStringLiteral("O config.kdl do niri não foi encontrado.");
+        result.message = I18n::text("msg.niriConfigNotFound");
         return result;
     }
 
@@ -24,13 +25,13 @@ ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& binding
         return result;
     }
     if (bindings.all().join(QString()).trimmed().isEmpty()) {
-        result.message = QStringLiteral("Nenhum atalho foi definido.");
+        result.message = I18n::text("msg.noShortcutsDefined");
         return result;
     }
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        result.message = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+        result.message = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         return result;
     }
     QString configurationText = QString::fromUtf8(file.readAll());
@@ -38,7 +39,7 @@ ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& binding
 
     result.conflicts = NiriConfiguration::findBindConflicts(configurationText, bindings);
     if (!result.conflicts.isEmpty()) {
-        result.message = QStringLiteral("Estes atalhos já estão em uso no niri: %1. Escolha outros antes de instalar.")
+        result.message = I18n::text("msg.shortcutsAlreadyInUse")
                              .arg(result.conflicts.join(QStringLiteral(", ")));
         return result;
     }
@@ -61,23 +62,23 @@ ShortcutInstallResult ShortcutInstaller::install(const ShortcutBindings& binding
         const bool restored = restoreBackup(path, backupPath);
         result.message = restored
             ? error
-            : QStringLiteral("%1 (ATENÇÃO: não foi possível restaurar o backup %2).").arg(error, backupPath);
+            : I18n::text("msg.cannotRestoreBackup").arg(error, backupPath);
         return result;
     }
 
     if (!reloadNiri(&error)) {
         if (restoreBackup(path, backupPath)) {
             reloadNiri(nullptr);
-            result.message = QStringLiteral("O niri recusou a nova configuração e a anterior foi restaurada: %1").arg(error);
+            result.message = I18n::text("msg.newConfigRejectedRestored").arg(error);
         } else {
-            result.message = QStringLiteral("O niri recusou a nova configuração e falhou ao restaurar o backup %1: %2")
+            result.message = I18n::text("msg.newConfigRejectedRestoreFailed")
                                  .arg(backupPath, error);
         }
         return result;
     }
 
     result.success = true;
-    result.message = QStringLiteral("Atalhos instalados. Backup: %1").arg(backupPath);
+    result.message = I18n::text("msg.shortcutsInstalledBackup").arg(backupPath);
     return result;
 }
 
@@ -86,13 +87,13 @@ ShortcutInstallResult ShortcutInstaller::remove(const QString& configurationPath
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);
     if (path.isEmpty()) {
-        result.message = QStringLiteral("O config.kdl do niri não foi encontrado.");
+        result.message = I18n::text("msg.niriConfigNotFound");
         return result;
     }
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        result.message = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+        result.message = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         return result;
     }
     QString configurationText = QString::fromUtf8(file.readAll());
@@ -100,7 +101,7 @@ ShortcutInstallResult ShortcutInstaller::remove(const QString& configurationPath
 
     if (!NiriConfiguration::hasShortcutBlock(configurationText)) {
         result.success = true;
-        result.message = QStringLiteral("Não havia atalhos do ScreenQueen instalados.");
+        result.message = I18n::text("msg.noInstalledShortcuts");
         return result;
     }
 
@@ -121,22 +122,22 @@ ShortcutInstallResult ShortcutInstaller::remove(const QString& configurationPath
         const bool restored = restoreBackup(path, backupPath);
         result.message = restored
             ? error
-            : QStringLiteral("%1 (ATENÇÃO: não foi possível restaurar o backup %2).").arg(error, backupPath);
+            : I18n::text("msg.cannotRestoreBackup").arg(error, backupPath);
         return result;
     }
     if (!reloadNiri(&error)) {
         if (restoreBackup(path, backupPath)) {
             reloadNiri(nullptr);
-            result.message = QStringLiteral("O niri recusou a configuração sem os atalhos e o backup foi restaurado: %1").arg(error);
+            result.message = I18n::text("msg.removeFailedBackupOk").arg(error);
         } else {
-            result.message = QStringLiteral("O niri recusou a configuração sem os atalhos e falhou ao restaurar o backup %1: %2")
+            result.message = I18n::text("msg.removeFailedBackupFailed")
                                  .arg(backupPath, error);
         }
         return result;
     }
 
     result.success = true;
-    result.message = QStringLiteral("Atalhos removidos. Backup: %1").arg(backupPath);
+    result.message = I18n::text("msg.shortcutsRemovedBackup").arg(backupPath);
     return result;
 }
 
@@ -146,17 +147,17 @@ ShortcutInstallResult ShortcutInstaller::installSystemDefault(const QString& exe
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);
     if (path.isEmpty()) {
-        result.message = QStringLiteral("O config.kdl do niri não foi encontrado.");
+        result.message = I18n::text("msg.niriConfigNotFound");
         return result;
     }
     if (executablePath.trimmed().isEmpty()) {
-        result.message = QStringLiteral("O caminho do executável do ScreenQueen está vazio.");
+        result.message = I18n::text("msg.emptyExecutablePath");
         return result;
     }
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        result.message = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+        result.message = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         return result;
     }
     QString configurationText = QString::fromUtf8(file.readAll());
@@ -164,7 +165,7 @@ ShortcutInstallResult ShortcutInstaller::installSystemDefault(const QString& exe
 
     if (NiriConfiguration::hasSystemDefaultBlock(configurationText)) {
         result.success = true;
-        result.message = QStringLiteral("O ScreenQueen já está definido como capturador padrão do niri.");
+        result.message = I18n::text("msg.alreadySystemDefault");
         return result;
     }
 
@@ -180,7 +181,7 @@ ShortcutInstallResult ShortcutInstaller::installSystemDefault(const QString& exe
         }
         if (!NiriConfiguration::removeShortcutBlock(configurationText, &error)
             || !NiriConfiguration::applyShortcutBlock(configurationText, existingBlock, &error)) {
-            result.message = QStringLiteral("Não foi possível mover o bloco de atalhos do ScreenQueen para dentro de binds { }: %1").arg(error);
+            result.message = I18n::text("msg.cannotMoveShortcutBlock").arg(error);
             return result;
         }
     }
@@ -193,8 +194,7 @@ ShortcutInstallResult ShortcutInstaller::installSystemDefault(const QString& exe
     }
     if (!conflicts.isEmpty()) {
         result.conflicts = conflicts;
-        result.message = QStringLiteral("Estas teclas de captura já estão ligadas a outro comando no niri: %1. "
-                                       "Altere esses binds antes de definir o ScreenQueen como padrão.")
+        result.message = I18n::text("msg.shortcutsInUseByOther")
                              .arg(conflicts.join(QStringLiteral(", ")));
         return result;
     }
@@ -216,23 +216,22 @@ ShortcutInstallResult ShortcutInstaller::installSystemDefault(const QString& exe
         const bool restored = restoreBackup(path, backupPath);
         result.message = restored
             ? error
-            : QStringLiteral("%1 (ATENÇÃO: não foi possível restaurar o backup %2).").arg(error, backupPath);
+            : I18n::text("msg.cannotRestoreBackup").arg(error, backupPath);
         return result;
     }
     if (!reloadNiri(&error)) {
         if (restoreBackup(path, backupPath)) {
             reloadNiri(nullptr);
-            result.message = QStringLiteral("O niri recusou a nova configuração e a anterior foi restaurada: %1").arg(error);
+            result.message = I18n::text("msg.newConfigRejectedRestored").arg(error);
         } else {
-            result.message = QStringLiteral("O niri recusou a nova configuração e falhou ao restaurar o backup %1: %2")
+            result.message = I18n::text("msg.newConfigRejectedRestoreFailed")
                                  .arg(backupPath, error);
         }
         return result;
     }
 
     result.success = true;
-    result.message = QStringLiteral("ScreenQueen definido como capturador padrão do niri (Print, Ctrl+Print e Alt+Print). "
-                                    "Os binds nativos foram desativados de forma reversível. Backup: %1")
+    result.message = I18n::text("msg.setSystemDefaultSuccess")
                          .arg(backupPath);
     return result;
 }
@@ -242,13 +241,13 @@ ShortcutInstallResult ShortcutInstaller::removeSystemDefault(const QString& conf
     ShortcutInstallResult result;
     const QString path = resolvedConfigurationPath(configurationPath);
     if (path.isEmpty()) {
-        result.message = QStringLiteral("O config.kdl do niri não foi encontrado.");
+        result.message = I18n::text("msg.niriConfigNotFound");
         return result;
     }
 
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        result.message = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+        result.message = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         return result;
     }
     QString configurationText = QString::fromUtf8(file.readAll());
@@ -263,13 +262,13 @@ ShortcutInstallResult ShortcutInstaller::removeSystemDefault(const QString& conf
     }
     bool restored = false;
     if (!NiriConfiguration::restoreNiriScreenshotBinds(updatedText, &restored)) {
-        result.message = QStringLiteral("Não foi possível restaurar os binds nativos de captura.");
+        result.message = I18n::text("msg.cannotRestoreNativeBinds");
         return result;
     }
 
     if (!hadBlock && !restored) {
         result.success = true;
-        result.message = QStringLiteral("O ScreenQueen não está definido como padrão do sistema.");
+        result.message = I18n::text("msg.notSystemDefault");
         return result;
     }
 
@@ -284,22 +283,22 @@ ShortcutInstallResult ShortcutInstaller::removeSystemDefault(const QString& conf
         const bool restored = restoreBackup(path, backupPath);
         result.message = restored
             ? error
-            : QStringLiteral("%1 (ATENÇÃO: não foi possível restaurar o backup %2).").arg(error, backupPath);
+            : I18n::text("msg.cannotRestoreBackup").arg(error, backupPath);
         return result;
     }
     if (!reloadNiri(&error)) {
         if (restoreBackup(path, backupPath)) {
             reloadNiri(nullptr);
-            result.message = QStringLiteral("O niri recusou a configuração restaurada e o backup foi recuperado: %1").arg(error);
+            result.message = I18n::text("msg.restoreRejectedBackupOk").arg(error);
         } else {
-            result.message = QStringLiteral("O niri recusou a configuração restaurada e falhou ao recuperar o backup %1: %2")
+            result.message = I18n::text("msg.restoreFailedAndBackupFailed")
                                  .arg(backupPath, error);
         }
         return result;
     }
 
     result.success = true;
-    result.message = QStringLiteral("Captura nativa do niri restaurada. Backup: %1").arg(backupPath);
+    result.message = I18n::text("msg.nativeRestoredBackup").arg(backupPath);
     return result;
 }
 
@@ -308,14 +307,14 @@ bool ShortcutInstaller::isSystemDefaultInstalled(const QString& configurationPat
     const QString path = resolvedConfigurationPath(configurationPath);
     if (path.isEmpty()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O config.kdl do niri não foi encontrado.");
+            *errorMessage = I18n::text("msg.niriConfigNotFound");
         }
         return false;
     }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+            *errorMessage = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         }
         return false;
     }
@@ -356,7 +355,7 @@ QString ShortcutInstaller::backupConfiguration(const QString& configurationPath,
     }
     if (!QFile::copy(configurationPath, backupPath)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível criar o backup %1.").arg(backupPath);
+            *errorMessage = I18n::text("msg.cannotCreateBackup").arg(backupPath);
         }
         return QString();
     }
@@ -368,14 +367,14 @@ bool ShortcutInstaller::writeConfiguration(const QString& configurationPath, con
     QSaveFile file(configurationPath);
     if (!file.open(QIODevice::WriteOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível abrir %1: %2").arg(configurationPath, file.errorString());
+            *errorMessage = I18n::text("msg.cannotOpenPath").arg(configurationPath, file.errorString());
         }
         return false;
     }
     const QByteArray payload = content.toUtf8();
     if (file.write(payload) != payload.size() || !file.commit()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível gravar %1: %2").arg(configurationPath, file.errorString());
+            *errorMessage = I18n::text("msg.cannotWriteFile").arg(configurationPath, file.errorString());
         }
         return false;
     }
@@ -387,7 +386,7 @@ bool ShortcutInstaller::reloadNiri(QString* errorMessage)
     const QString niri = ProcessRunner::findExecutable(QStringLiteral("niri"));
     if (niri.isEmpty()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O comando niri não foi encontrado.");
+            *errorMessage = I18n::text("msg.niriCommandNotFound");
         }
         return false;
     }
@@ -402,7 +401,7 @@ bool ShortcutInstaller::reloadNiri(QString* errorMessage)
             if (detail.isEmpty()) {
                 detail = process.errorMessage;
             }
-            *errorMessage = detail.isEmpty() ? QStringLiteral("niri não recarregou a configuração.") : detail;
+            *errorMessage = detail.isEmpty() ? I18n::text("msg.niriReloadFailed") : detail;
         }
         return false;
     }

@@ -1,4 +1,5 @@
 #include "core/DesktopIntegration.h"
+#include "core/I18n.h"
 
 #include "core/ProcessRunner.h"
 
@@ -55,7 +56,7 @@ bool DesktopIntegration::setAutostartEnabled(bool enabled, const QString& execut
     if (!enabled) {
         if (QFile::exists(path) && !QFile::remove(path)) {
             if (errorMessage != nullptr) {
-                *errorMessage = QStringLiteral("Não foi possível remover %1.").arg(path);
+                *errorMessage = I18n::text("msg.cannotRemoveFile").arg(path);
             }
             return false;
         }
@@ -66,14 +67,14 @@ bool DesktopIntegration::setAutostartEnabled(bool enabled, const QString& execut
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível criar %1: %2").arg(path, file.errorString());
+            *errorMessage = I18n::text("msg.cannotCreatePath").arg(path, file.errorString());
         }
         return false;
     }
     const QByteArray payload = buildAutostartEntry(executablePath).toUtf8();
     if (file.write(payload) != payload.size() || !file.commit()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível gravar %1: %2").arg(path, file.errorString());
+            *errorMessage = I18n::text("msg.cannotWriteFile").arg(path, file.errorString());
         }
         return false;
     }
@@ -84,7 +85,7 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
 {
     if (image.isNull()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não há imagem para copiar.");
+            *errorMessage = I18n::text("msg.noImageToCopy");
         }
         return false;
     }
@@ -94,7 +95,7 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
     buffer.open(QIODevice::WriteOnly);
     if (!image.save(&buffer, "PNG")) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível converter a imagem para PNG.");
+            *errorMessage = I18n::text("msg.cannotConvertPng");
         }
         return false;
     }
@@ -113,8 +114,8 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
                 detail = copyResult.errorMessage;
             }
             *errorMessage = detail.isEmpty()
-                ? QStringLiteral("wl-copy falhou (código %1).").arg(copyResult.exitCode)
-                : QStringLiteral("wl-copy falhou: %1").arg(detail);
+                ? I18n::text("msg.wlCopyFailedCode").arg(copyResult.exitCode)
+                : I18n::text("msg.wlCopyFailedMsg").arg(detail);
         }
         return false;
     }
@@ -125,7 +126,7 @@ bool DesktopIntegration::copyImageToClipboard(const QImage& image, QString* erro
     }
 
     if (errorMessage != nullptr) {
-        *errorMessage = QStringLiteral("Não foi possível copiar para a área de transferência. Instale wl-clipboard.");
+        *errorMessage = I18n::text("msg.cannotCopyClipboardInstall");
     }
     return false;
 }

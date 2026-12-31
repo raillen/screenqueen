@@ -3,6 +3,14 @@
 #include "core/DesktopIntegration.h"
 #include "core/FileNaming.h"
 #include "core/ImageFileWriter.h"
+#include "core/I18n.h"
+#include "core/ImageStyling.h"
+#include "core/ScrollStitcher.h"
+#include "core/ScrollCaptureSession.h"
+#include "core/I18n.h"
+#include "core/ImageStyling.h"
+#include "core/ScrollCaptureSession.h"
+#include "core/ScrollStitcher.h"
 #include "core/NiriClient.h"
 #include "core/NiriConfiguration.h"
 #include "core/ProcessRunner.h"
@@ -11,6 +19,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -18,6 +27,11 @@ class CoreTests : public QObject {
     Q_OBJECT
 
 private slots:
+    void parsesYamlCatalogsAndSwitchesLanguage();
+    void stitchesScrollingFramesWithoutDuplicates();
+    void scrollSessionStopsAfterScrollEnds();
+    void appliesColorAdjustmentsAndAestheticPresets();
+    void savesAndLoadsCustomAestheticPresets();
     void parsesSlurpRegion();
     void rejectsInvalidSlurpRegion();
     void parsesOutputSelection();
@@ -25,6 +39,10 @@ private slots:
     void sanitizesFileNames();
     void findsUniquePaths();
     void validatesSettings();
+    void yamlCatalogsParseAndTranslateEnglishAndPortuguese();
+    void scrollStitcherRemovesOverlapAndDetectsBottom();
+    void scrollSessionStopsWhenScrollingFinishes();
+    void aestheticPresetsAndColorAdjustmentsWork();
     void roundTripsSettings();
     void parsesScreenshotPath();
     void validatesShortcuts();
@@ -43,6 +61,7 @@ private slots:
     void rejectsOptionLikeOutputNames();
     void processResultChecksFullSuccess();
     void resolvesSaveDirectoryPaths();
+
 };
 
 void CoreTests::parsesSlurpRegion()
@@ -154,6 +173,170 @@ void CoreTests::roundTripsSettings()
     QCOMPARE(loaded.regionShortcut, QStringLiteral("Ctrl+Shift+9"));
 }
 
+void CoreTests::yamlCatalogsParseAndTranslateEnglishAndPortuguese()
+{
+    I18n::initialize();
+    QVERIFY(I18n::availableLanguages().contains(QStringLiteral("pt_BR")));
+    QVERIFY(I18n::availableLanguages().contains(QStringLiteral("en_US")));
+
+    // Custom YAML parser handles comments, quotes, \n escapes and nested blocks
+    QString error;
+    const auto custom = I18n::parseYamlDictionary(QStringLiteral(
+        "# comentário\nroot:\n  hello: \"Olá \\\"mundo\\\"\\nlinha2\"\n  other: 'it''s ok' # nota\n"), &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(custom.value(QStringLiteral("root.hello")), QStringLiteral("Olá \"mundo\"\nlinha2"));
+    QCOMPARE(custom.value(QStringLiteral("root.other")), QStringLiteral("it's ok"));
+
+    QVERIFY(I18n::setLanguage(QStringLiteral("en_US")));
+    QCOMPARE(I18n::text("nav.general"), QStringLiteral("General"));
+    QCOMPARE(I18n::text("capture.edit"), QStringLiteral("Edit"));
+    QVERIFY(I18n::setLanguage(QStringLiteral("pt_BR")));
+    QCOMPARE(I18n::text("nav.general"), QStringLiteral("Geral"));
+    QCOMPARE(I18n::text("capture.edit"), QStringLiteral("Editar"));
+    // Unknown token falls back to itself instead of crashing
+    QCOMPARE(I18n::text("nonexistent.token"), QStringLiteral("nonexistent.token"));
+
+    // Verify settings round-trip of language
+    ApplicationSettings s = ApplicationSettings::createDefault();
+    s.language = QStringLiteral("en_US");
+    s.validate();
+    QCOMPARE(ApplicationSettings::fromJson(s.toJson()).language, QStringLiteral("en_US"));
+}
+
+void CoreTests::scrollStitcherRemovesOverlapAndDetectsBottom()
+{
+    // Build a synthetic long page 200x600 with distinct colored rows per 40px band
+    QImage fullPage(200, 600, QImage::Format_RGB32);
+    for (int y = 0; y < fullPage.height(); ++y) {
+        for (int x = 0; x < fullPage.width(); ++x) {
+            const int band = y / 40;
+            fullPage.setPixelColor(x, y, QColor((band * 37) % 255, (band * 73) % 255, (band * 19) % 255));
+        }
+    }
+    const QRect region(0, 0, 200, 200);
+    QImage acc = fullPage.copy(0, 0, 200, 200);
+
+    // Scroll contínuo de 120px por passo: overlap de 80px a cada passo até o fim (y=400)
+    for (int topY = 120; topY <= 360; topY += 120) {
+        const QImage frame = fullPage.copy(0, topY, 200, 200);
+        QVERIFY(ScrollStitcher::appendStitched(frame, &acc));
+    }
+    // Passo final menor (40px até y=400) para fechar exatamente em 600px
+    const QImage frameBottom = fullPage.copy(0, 400, 200, 200);
+    QVERIFY(ScrollStitcher::appendStitched(frameBottom, &acc));
+    QCOMPARE(acc.height(), 600);
+
+    // Extra identical frame at bottom -> reachedBottom = true, height unchanged
+    QImage accAfter = acc.copy();
+    QVERIFY(ScrollStitcher::appendStitched(fullPage.copy(0, 400, 200, 200), &accAfter));
+    QCOMPARE(accAfter.height(), 600);
+
+    // Pixel-by-pixel fidelity check on the stitched image
+    bool identical = (acc.size() == fullPage.size());
+    for (int y = 0; identical && y < fullPage.height(); y += 7) {
+        for (int x = 0; x < fullPage.width(); x += 9) {
+            if (acc.pixelColor(x, y) != fullPage.pixelColor(x, y)) {
+                identical = false;
+                break;
+            }
+        }
+    }
+    QVERIFY(identical);
+}
+
+void CoreTests::scrollSessionStopsWhenScrollingFinishes()
+{
+    QImage page(120, 500, QImage::Format_RGB32);
+    for (int y = 0; y < page.height(); ++y) {
+        for (int x = 0; x < page.width(); ++x) {
+            page.setPixelColor(x, y, QColor((y * 3) % 251, (y * 7) % 241, 100));
+        }
+    }
+
+    ScrollCaptureOptions opts;
+    opts.region = QRect(0, 0, 120, 120);
+    opts.pollIntervalMs = 10;
+    opts.settleStableSamples = 2;
+    opts.idleAfterMovementMs = 50;
+    opts.initialScrollTimeoutMs = 100;
+    opts.maxDurationMs = 1000;
+    ScrollCaptureSession session(opts);
+
+    // Script of simulated screen positions: idle -> scroll -> idle at bottom -> stays
+    QList<int> offsets = {0, 0, 40, 90, 150, 210, 260, 300, 330, 350, 360, 360};
+    QList<int> script = offsets;
+    // Repeat the tail so after reaching bottom (380) all subsequent frames stay at bottom
+    for (int i = 0; i < 40; ++i) script.append(360);
+
+    int step = 0;
+    qint64 fakeMs = 0;
+    QImage lastGrabbed;
+    QImage result = session.run(
+        [&]() {
+            const int off = script.at(std::min(step, static_cast<int>(script.size()) - 1));
+            lastGrabbed = page.copy(0, std::min(off, 380), 120, 120);
+            return lastGrabbed;
+        },
+        [&]() {
+            ++step;
+            fakeMs += 10;
+        },
+        [&]() { return fakeMs; });
+    QVERIFY(!result.isNull());
+    QVERIFY(result.height() > 120);
+    // Must have stopped well before maxIterations (didn't spin forever)
+    QVERIFY(step < 120);
+}
+
+void CoreTests::aestheticPresetsAndColorAdjustmentsWork()
+{
+    QImage sample(160, 100, QImage::Format_ARGB32);
+    sample.fill(QColor("#808080"));
+
+    ColorAdjustment adj;
+    adj.exposure = 0.5; // brighter
+    adj.saturation = -1.0; // grayscale
+    QVERIFY(!adj.isIdentity());
+    const QImage adjusted = applyColorAdjustment(sample, adj);
+    QCOMPARE(adjusted.size(), sample.size());
+    QVERIFY(qRed(adjusted.pixel(50, 50)) > qRed(sample.pixel(50, 50)));
+    const ColorAdjustment rt = ColorAdjustment::fromJson(adj.toJson());
+    QCOMPARE(rt.exposure, adj.exposure);
+    QCOMPARE(rt.saturation, adj.saturation);
+
+    const QVector<AestheticPreset> builtins = AestheticRenderer::builtInPresets();
+    QVERIFY(builtins.size() >= 5);
+    const AestheticPreset ocean = builtins.at(2);
+    const QImage styled = AestheticRenderer::applyPreset(sample, ocean);
+    QVERIFY(styled.width() > sample.width() + 100);
+    QVERIFY(styled.height() > sample.height() + 100);
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    AestheticPreset custom = ocean;
+    custom.id = QStringLiteral("my-custom");
+    custom.name = QStringLiteral("Meu Preset");
+    QVector<AestheticPreset> list{custom};
+    QString error;
+    QVERIFY(AestheticRenderer::saveUserPresets(list, dir.path(), &error));
+    const auto loaded = AestheticRenderer::loadUserPresets(dir.path());
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().name, QStringLiteral("Meu Preset"));
+    QVERIFY(AestheticRenderer::removeUserPreset(QStringLiteral("my-custom"), dir.path(), &error));
+    QVERIFY(AestheticRenderer::loadUserPresets(dir.path()).isEmpty());
+
+    // Mode names for scrolling and freeze + shortcut block contains freeze binding
+    QCOMPARE(captureModeName(CaptureMode::Scrolling), QStringLiteral("scroll"));
+    QCOMPARE(captureModeName(CaptureMode::Freeze), QStringLiteral("freeze"));
+    QVERIFY(captureModeFromName(QStringLiteral("scroll")).value() == CaptureMode::Scrolling);
+    QVERIFY(captureModeFromName(QStringLiteral("freeze")).value() == CaptureMode::Freeze);
+
+    ShortcutBindings sb{"Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+0", "F9"};
+    const QString block = NiriConfiguration::buildShortcutBlock(sb, QStringLiteral("/tmp/screenqueen"));
+    QVERIFY(block.contains(QStringLiteral("F9")));
+    QVERIFY(block.contains(QStringLiteral("freeze")));
+}
+
 void CoreTests::parsesScreenshotPath()
 {
     const ScreenshotPathSetting configured = NiriConfiguration::parseScreenshotPathFromText(QStringLiteral(
@@ -186,6 +369,7 @@ void CoreTests::validatesShortcuts()
         QStringLiteral("Ctrl+Shift+1"),
         QStringLiteral("Ctrl+Shift+4"),
         QStringLiteral("Ctrl+Shift+0"),
+        QString(),
     };
     const QStringList errors = NiriConfiguration::validateShortcutBindings(bindings);
     QVERIFY(!errors.isEmpty());
@@ -204,6 +388,7 @@ void CoreTests::detectsShortcutConflicts()
         QString(),
         QString(),
         QString(),
+        QString(),
     };
     const QStringList conflicts = NiriConfiguration::findBindConflicts(configuration, bindings);
     QCOMPARE(conflicts.size(), 1);
@@ -218,6 +403,7 @@ void CoreTests::appliesAndRemovesShortcutBlock()
         QStringLiteral("Ctrl+Shift+3"),
         QStringLiteral("Ctrl+Shift+4"),
         QStringLiteral("Ctrl+Shift+0"),
+        QString(),
     };
     const QString block = NiriConfiguration::buildShortcutBlock(bindings, QStringLiteral("/tmp/screenqueen"));
     QVERIFY(block.contains(NiriConfiguration::markerStart()));
@@ -269,6 +455,7 @@ void CoreTests::placesShortcutBlockInsideBinds()
         QStringLiteral("Ctrl+Shift+3"),
         QStringLiteral("Ctrl+Shift+4"),
         QStringLiteral("Ctrl+Shift+0"),
+        QString(),
     };
     const QString block = NiriConfiguration::buildShortcutBlock(bindings, QStringLiteral("/tmp/screenqueen"));
     QVERIFY(!NiriConfiguration::isShortcutBlockInsideBinds(configuration));
@@ -364,6 +551,7 @@ void CoreTests::installsAndRemovesShortcuts()
         QStringLiteral("Ctrl+Shift+3"),
         QStringLiteral("Ctrl+Shift+4"),
         QStringLiteral("Ctrl+Shift+0"),
+        QString(),
     };
     const ShortcutInstallResult installResult = ShortcutInstaller::install(
         bindings, QStringLiteral("/tmp/screenqueen"), configPath);
@@ -724,6 +912,172 @@ void CoreTests::resolvesSaveDirectoryPaths()
         QStringLiteral("Pictures/ScreenQueenTest"), QStringLiteral("shot"), QStringLiteral("png"));
     QVERIFY(relativeSuggested.startsWith(QDir::cleanPath(QDir::homePath() + QStringLiteral("/Pictures/ScreenQueenTest")) + QLatin1Char('/')));
 }
+
+
+namespace {
+
+QImage makeSyntheticDocumentPage(int width, int height, int verticalOffset)
+{
+    QImage full(width, height + 2000, QImage::Format_RGB32);
+    full.fill(QColor("#f8fafc"));
+    QPainter painter(&full);
+    painter.setPen(Qt::NoPen);
+    for (int y = 0; y < full.height(); y += 32) {
+        const int shade = 40 + ((y / 32) * 37 % 180);
+        painter.setBrush(QColor(shade, (shade * 2) % 255, 180));
+        painter.drawRect(QRect(16, y + 4, width - 48, 12));
+        painter.setBrush(QColor(60, 70, 90));
+        painter.drawRect(QRect(16, y + 20, (y * 13) % (width - 80), 3));
+    }
+    painter.end();
+    return full.copy(0, verticalOffset, width, height);
+}
+
+} // namespace
+
+void CoreTests::parsesYamlCatalogsAndSwitchesLanguage()
+{
+    I18n::initialize(QStringLiteral("pt_BR"));
+    QVERIFY(I18n::availableLanguages().contains(QStringLiteral("pt_BR")));
+    QVERIFY(I18n::availableLanguages().contains(QStringLiteral("en_US")));
+    QCOMPARE(I18n::text("capture.edit"), QStringLiteral("Editar"));
+    QCOMPARE(I18n::text("common.save"), QStringLiteral("Salvar"));
+
+    QVERIFY(I18n::setLanguage(QStringLiteral("en_US")));
+    QCOMPARE(I18n::text("capture.edit"), QStringLiteral("Edit"));
+    QCOMPARE(I18n::text("common.save"), QStringLiteral("Save"));
+    QCOMPARE(I18n::text("nav.saveExport"), QStringLiteral("Save & Export"));
+    QVERIFY(I18n::text("nav.general") != QStringLiteral("nav.general"));
+    QCOMPARE(I18n::text("missing.token.example"), QStringLiteral("missing.token.example"));
+
+    QString err;
+    const auto dict = I18n::parseYamlDictionary(QStringLiteral("root:\n  a: \"Line1\\nLine2\"\n  b: 'it''s ok' # comment\n  c: plain text\n"), &err);
+    QVERIFY2(err.isEmpty(), qPrintable(err));
+    QCOMPARE(dict.value(QStringLiteral("root.a")), QStringLiteral("Line1\nLine2"));
+    QCOMPARE(dict.value(QStringLiteral("root.b")), QStringLiteral("it's ok"));
+    QCOMPARE(dict.value(QStringLiteral("root.c")), QStringLiteral("plain text"));
+
+    ApplicationSettings settings = ApplicationSettings::createDefault();
+    settings.language = QStringLiteral("en_US");
+    settings.freezeShortcut = QStringLiteral("Ctrl+F9");
+    settings.validate();
+    const ApplicationSettings restored = ApplicationSettings::fromJson(settings.toJson());
+    QCOMPARE(restored.language, QStringLiteral("en_US"));
+    QCOMPARE(restored.freezeShortcut, QStringLiteral("Ctrl+F9"));
+
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+}
+
+void CoreTests::stitchesScrollingFramesWithoutDuplicates()
+{
+    QImage acc = makeSyntheticDocumentPage(400, 200, 0);
+    QImage next1 = makeSyntheticDocumentPage(400, 200, 120);
+    const ScrollStitcher::StitchMatch m1 = ScrollStitcher::matchOverlap(acc, next1);
+    QVERIFY2(m1.overlapPixels >= 72 && m1.overlapPixels <= 88,
+             qPrintable(QStringLiteral("Unexpected overlap: %1 (score %2)").arg(m1.overlapPixels).arg(m1.score)));
+
+    QVERIFY(ScrollStitcher::appendStitched(next1, &acc));
+    QCOMPARE(acc.height(), 200 + 120);
+
+    QImage accBeforeDup = acc.copy();
+    const QImage lastFrame = makeSyntheticDocumentPage(400, 200, 0 + 120);
+    QVERIFY(ScrollStitcher::appendStitched(lastFrame, &acc));
+    QCOMPARE(acc.height(), accBeforeDup.height());
+
+    QImage wrongWidth(320, 100, QImage::Format_RGB32);
+    wrongWidth.fill(Qt::white);
+    QString err;
+    QVERIFY(!ScrollStitcher::appendStitched(wrongWidth, &acc, &err));
+    QVERIFY(!err.isEmpty());
+}
+
+void CoreTests::scrollSessionStopsAfterScrollEnds()
+{
+    ScrollCaptureOptions opts;
+    opts.region = QRect(0, 0, 400, 200);
+    opts.pollIntervalMs = 50;
+    opts.settleStableSamples = 2;
+    opts.idleAfterMovementMs = 600;
+    opts.maxDurationMs = 15000;
+    ScrollCaptureSession session(opts);
+
+    int offset = 0;
+    int sampleIndex = 0;
+    qint64 logicalClock = 0;
+    auto grabber = [&]() {
+        return makeSyntheticDocumentPage(400, 200, offset);
+    };
+    auto betweenTicks = [&]() {
+        logicalClock += 50;
+        ++sampleIndex;
+        if (sampleIndex < 40 && sampleIndex % 4 == 0) {
+            offset += 40;
+        }
+    };
+    const QImage result = session.run(grabber, betweenTicks, [&]() { return logicalClock; });
+    QVERIFY2(!result.isNull(), "Scrolling capture must produce an image");
+    QVERIFY2(result.height() > 350, qPrintable(QStringLiteral("Expected stitched height > 350, got %1").arg(result.height())));
+    QVERIFY(result.height() < 4000);
+}
+
+void CoreTests::appliesColorAdjustmentsAndAestheticPresets()
+{
+    QImage gray(80, 60, QImage::Format_ARGB32);
+    gray.fill(QColor(128, 128, 128));
+
+    ColorAdjustment bright;
+    bright.exposure = 0.8;
+    const QImage brighter = applyColorAdjustment(gray, bright);
+    QVERIFY(qRed(brighter.pixel(40, 30)) > 170);
+
+    ColorAdjustment mono;
+    mono.saturation = -1.0;
+    QImage colored(40, 40, QImage::Format_ARGB32);
+    colored.fill(QColor(220, 40, 40));
+    const QImage bw = applyColorAdjustment(colored, mono);
+    QVERIFY(qAbs(qRed(bw.pixel(10, 10)) - qBlue(bw.pixel(10, 10))) <= 2);
+
+    QCOMPARE(ColorAdjustment::fromJson(bright.toJson()).exposure, bright.exposure);
+
+    const QVector<AestheticPreset> builtins = AestheticRenderer::builtInPresets();
+    QVERIFY(builtins.size() >= 5);
+    QImage sample(300, 200, QImage::Format_ARGB32);
+    sample.fill(Qt::white);
+    for (const AestheticPreset& preset : builtins) {
+        const QImage out = AestheticRenderer::applyPreset(sample, preset);
+        QVERIFY(!out.isNull());
+        if (preset.padding > 0) {
+            QVERIFY(out.width() > sample.width() && out.height() > sample.height());
+        }
+    }
+}
+
+void CoreTests::savesAndLoadsCustomAestheticPresets()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QVector<AestheticPreset> presets;
+    AestheticPreset custom;
+    custom.id = QStringLiteral("custom-test-1");
+    custom.name = QStringLiteral("Meu preset roxo");
+    custom.padding = 90;
+    custom.cornerRadius = 24;
+    custom.backgroundTop = QColor("#7c3aed");
+    custom.backgroundBottom = QColor("#1e1b4b");
+    presets.append(custom);
+
+    QString err;
+    QVERIFY2(AestheticRenderer::saveUserPresets(presets, dir.path(), &err), qPrintable(err));
+    const QVector<AestheticPreset> loaded = AestheticRenderer::loadUserPresets(dir.path());
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().name, QStringLiteral("Meu preset roxo"));
+    QCOMPARE(loaded.first().padding, 90);
+    QCOMPARE(loaded.first().cornerRadius, 24);
+
+    QVERIFY(AestheticRenderer::removeUserPreset(QStringLiteral("custom-test-1"), dir.path(), &err));
+    QVERIFY(AestheticRenderer::loadUserPresets(dir.path()).isEmpty());
+}
+
 
 QTEST_GUILESS_MAIN(CoreTests)
 #include "test_core.moc"

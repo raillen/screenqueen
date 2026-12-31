@@ -1,9 +1,11 @@
 #include "gui/SelectionOverlay.h"
+#include "core/I18n.h"
 
 #include "core/DesktopIntegration.h"
 #include "core/FileNaming.h"
 #include "core/ImageFileWriter.h"
 #include "gui/OverlayToolbar.h"
+#include "gui/ColorPickerPopover.h"
 #include "gui/SaveFileDialog.h"
 
 #include <QColorDialog>
@@ -48,7 +50,7 @@ SelectionOverlay::SelectionOverlay(const QImage& image, const SelectionOverlayOp
         : QColor(QStringLiteral("#f97316"));
     m_strokeWidth = std::clamp(m_options.settings.annotationWidth, 1, 40);
 
-    setWindowTitle(QStringLiteral("Captura de Tela — ScreenQueen"));
+    setWindowTitle(I18n::text("app.overlayWindowTitle"));
     setWindowIcon(QIcon(QStringLiteral(":/icons/screenqueen.svg")));
     setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setModal(true);
@@ -153,6 +155,7 @@ void SelectionOverlay::setTool(AnnotationTool tool)
     cancelCurrentInteraction();
     m_tool = tool;
     hideToolOptions();
+    if (m_colorPicker != nullptr && m_colorPicker->isVisible()) m_colorPicker->hide();
     updateToolbarState();
     updateCursorForPosition(mapFromGlobal(QCursor::pos()));
     update();
@@ -343,22 +346,22 @@ bool SelectionOverlay::performCopy()
     }
     const QImage output = croppedAnnotatedImage();
     if (output.isNull()) {
-        showToast(QStringLiteral("Selecione uma região antes de copiar."), true);
+        showToast(I18n::text("capture.selectRegionFirstCopy"), true);
         return false;
     }
 
     QString clipboardError;
     if (!DesktopIntegration::copyImageToClipboard(output, &clipboardError)) {
         const QString message = clipboardError.isEmpty()
-            ? QStringLiteral("Não foi possível copiar a captura.")
+            ? I18n::text("capture.couldNotCopy")
             : clipboardError;
         showToast(message, true);
         return false;
     }
 
     if (!m_suppressNotifications && m_options.notifyOnFinish && m_options.settings.notificationsEnabled) {
-        DesktopIntegration::notify(QStringLiteral("Captura copiada"),
-                                   QStringLiteral("%1 × %2 px").arg(output.width()).arg(output.height()));
+        DesktopIntegration::notify(I18n::text("capture.captureCopied"),
+                                   I18n::text("msg.dimensionsPx").arg(output.width()).arg(output.height()));
     }
     finishWithAction(OverlayAction::Copied);
     return true;
@@ -370,7 +373,7 @@ bool SelectionOverlay::performSave(bool saveAs)
         commitInlineText();
     }
     if (m_selection.width() < kMinSelectionSize || m_selection.height() < kMinSelectionSize) {
-        showToast(QStringLiteral("Selecione uma região antes de salvar."), true);
+        showToast(I18n::text("capture.selectRegionFirstSave"), true);
         return false;
     }
 
@@ -381,13 +384,38 @@ bool SelectionOverlay::performSave(bool saveAs)
     return saveAndOptionallyCopy(path, OverlayAction::Saved);
 }
 
+void SelectionOverlay::requestEditFromSelection()
+{
+    if (m_inlineTextEdit != nullptr) {
+        commitInlineText();
+    }
+    if (m_selection.width() < kMinSelectionSize || m_selection.height() < kMinSelectionSize) {
+        showToast(I18n::text("capture.selectRegionPrompt"), true);
+        return;
+    }
+    const QImage output = croppedAnnotatedImage();
+    if (output.isNull()) {
+        return;
+    }
+    m_lastAction = OverlayAction::Cancelled; // saiu para o editor; não marca como captura salva
+    if (m_closeOnAction) {
+        accept();
+    } else {
+        hide();
+    }
+    if (m_editHandler) {
+        m_editHandler(output);
+    }
+    emit editRequested(output);
+}
+
 bool SelectionOverlay::performCapture()
 {
     if (m_inlineTextEdit != nullptr) {
         commitInlineText();
     }
     if (m_selection.width() < kMinSelectionSize || m_selection.height() < kMinSelectionSize) {
-        showToast(QStringLiteral("Arraste na tela para selecionar uma região."), true);
+        showToast(I18n::text("capture.selectRegionPrompt"), true);
         return false;
     }
     if (m_options.settings.askWhereToSave) {
@@ -400,7 +428,7 @@ bool SelectionOverlay::saveAndOptionallyCopy(const QString& requestedPath, Overl
 {
     const QImage output = croppedAnnotatedImage();
     if (output.isNull()) {
-        showToast(QStringLiteral("Selecione uma região antes de salvar."), true);
+        showToast(I18n::text("capture.selectRegionFirstSave"), true);
         return false;
     }
 
@@ -423,18 +451,18 @@ bool SelectionOverlay::saveAndOptionallyCopy(const QString& requestedPath, Overl
 
     if (!m_suppressNotifications && m_options.notifyOnFinish && m_options.settings.notificationsEnabled) {
         const QString message = copyFailed
-            ? QStringLiteral("%1 (falha ao copiar: %2)").arg(savedPath, clipboardError)
+            ? I18n::text("capture.copiedWithIssue").arg(savedPath, clipboardError)
             : savedPath;
-        DesktopIntegration::notify(QStringLiteral("Captura salva"), message);
+        DesktopIntegration::notify(I18n::text("capture.captureSaved"), message);
     }
 
     m_lastAction = action;
     if (m_closeOnAction) {
         accept();
     } else if (copyFailed) {
-        showToast(QStringLiteral("Salvo, mas não foi possível copiar: %1").arg(clipboardError), true);
+        showToast(I18n::text("capture.savedButCopyFailed").arg(clipboardError), true);
     } else {
-        showToast(QStringLiteral("Salvo em %1").arg(savedPath));
+        showToast(I18n::text("capture.savedIn").arg(savedPath));
     }
     return true;
 }
@@ -463,22 +491,13 @@ void SelectionOverlay::createChrome()
     connect(m_toolbar, &FloatingToolbar::toolOptionsRequested, this, &SelectionOverlay::showToolOptions);
     connect(m_toolbar, &FloatingToolbar::fullScreenToggleRequested, this, &SelectionOverlay::toggleFullScreenSelection);
     connect(m_toolbar, &FloatingToolbar::colorSelected, this, &SelectionOverlay::setColor);
-    connect(m_toolbar, &FloatingToolbar::customColorRequested, this, [this]() {
-        hideToolOptions();
-        QColor chosen;
-        runExternalDialog([this, &chosen]() {
-            chosen = QColorDialog::getColor(m_color, nullptr, QStringLiteral("Cor da anotação"));
-        });
-        if (chosen.isValid()) {
-            setColor(chosen);
-        }
-    });
+    connect(m_toolbar, &FloatingToolbar::customColorRequested, this, &SelectionOverlay::toggleColorPicker);
     connect(m_toolbar, &FloatingToolbar::undoRequested, this, &SelectionOverlay::undo);
     connect(m_toolbar, &FloatingToolbar::redoRequested, this, &SelectionOverlay::redo);
     connect(m_toolbar, &FloatingToolbar::clearRequested, this, &SelectionOverlay::clearAnnotations);
     connect(m_toolbar, &FloatingToolbar::copyRequested, this, [this]() { performCopy(); });
     connect(m_toolbar, &FloatingToolbar::saveRequested, this, [this](bool saveAs) { performSave(saveAs); });
-    connect(m_toolbar, &FloatingToolbar::captureRequested, this, [this]() { performCapture(); });
+    connect(m_toolbar, &FloatingToolbar::editRequested, this, &SelectionOverlay::requestEditFromSelection);
 
     m_optionsPopover = new ToolOptionsPopover(this);
     connect(m_optionsPopover, &ToolOptionsPopover::toolSelected, this, [this](AnnotationTool selectedTool) {
@@ -493,6 +512,15 @@ void SelectionOverlay::createChrome()
         hideToolOptions();
     });
     connect(m_optionsPopover, &ToolOptionsPopover::fillShapesToggled, this, &SelectionOverlay::setFillShapes);
+
+    m_colorPicker = new ColorPickerPopover(this);
+    connect(m_colorPicker, &ColorPickerPopover::colorChanged, this, &SelectionOverlay::setColor);
+    connect(m_colorPicker, &ColorPickerPopover::closeRequested, this, [this]() {
+        if (m_colorPicker != nullptr) {
+            m_colorPicker->hide();
+            update();
+        }
+    });
 }
 
 void SelectionOverlay::positionChrome()
@@ -511,6 +539,7 @@ void SelectionOverlay::positionChrome()
     m_toolbar->setVisible(showToolbar);
     if (!showToolbar) {
         hideToolOptions();
+        if (m_colorPicker != nullptr) m_colorPicker->hide();
         return;
     }
 
@@ -546,6 +575,9 @@ void SelectionOverlay::positionChrome()
                                       barY - m_optionsPopover->height() - 10);
         m_optionsPopover->move(popoverX, popoverY);
     }
+    if (m_colorPicker != nullptr && m_colorPicker->isVisible()) {
+        positionColorPicker();
+    }
 }
 
 void SelectionOverlay::updateToolbarState()
@@ -577,6 +609,43 @@ void SelectionOverlay::showToolOptions(AnnotationTool tool)
     positionChrome();
     m_optionsPopover->raise();
     update();
+}
+
+void SelectionOverlay::toggleColorPicker()
+{
+    if (m_colorPicker == nullptr || m_toolbar == nullptr || !m_toolbar->isVisible()) {
+        return;
+    }
+    if (m_colorPicker->isVisible()) {
+        m_colorPicker->hide();
+        update();
+        return;
+    }
+    hideToolOptions();
+    m_colorPicker->setColor(m_color);
+    m_colorPicker->show();
+    m_colorPicker->raise();
+    positionColorPicker();
+    update();
+}
+
+void SelectionOverlay::positionColorPicker()
+{
+    if (m_colorPicker == nullptr || m_toolbar == nullptr) {
+        return;
+    }
+    const int barX = m_toolbar->x();
+    const int barY = m_toolbar->y();
+    const QRect anchor = m_toolbar->customColorButtonGeometryInToolbar();
+    int pickerX = barX + anchor.center().x() - m_colorPicker->width() / 2;
+    pickerX = std::clamp(pickerX, kEdgeClampMargin, std::max(kEdgeClampMargin, width() - m_colorPicker->width() - kEdgeClampMargin));
+    int pickerY = barY - m_colorPicker->height() - 10;
+    if (pickerY < m_topHintBar->geometry().bottom() + 8) {
+        pickerY = barY + m_toolbar->height() + 10;
+    }
+    pickerY = std::clamp(pickerY, m_topHintBar->geometry().bottom() + 8,
+                         std::max(m_topHintBar->geometry().bottom() + 8, height() - m_colorPicker->height() - kEdgeClampMargin));
+    m_colorPicker->move(pickerX, pickerY);
 }
 
 void SelectionOverlay::hideToolOptions()
@@ -870,7 +939,7 @@ void SelectionOverlay::paintDimensionBadge(QPainter& painter, const QRectF& sele
     if (!m_options.settings.showSelectionDimensions) {
         return;
     }
-    const QString text = QStringLiteral("%1 × %2 px").arg(m_selection.width()).arg(m_selection.height());
+    const QString text = I18n::text("msg.dimensionsPx").arg(m_selection.width()).arg(m_selection.height());
     QFont font = painter.font();
     font.setPixelSize(11);
     font.setWeight(QFont::DemiBold);
@@ -945,6 +1014,11 @@ void SelectionOverlay::paintChromeShadows(QPainter& painter) const
         const QRectF popoverRect(m_optionsPopover->geometry());
         OverlayStyle::paintDropShadow(painter, popoverRect, 10.0, 8);
         paintBackdropBlur(painter, popoverRect, 10.0);
+    }
+    if (m_colorPicker != nullptr && m_colorPicker->isVisible()) {
+        const QRectF pickerRect(m_colorPicker->geometry());
+        OverlayStyle::paintDropShadow(painter, pickerRect, 12.0, 9);
+        paintBackdropBlur(painter, pickerRect, 12.0);
     }
 }
 
@@ -1043,7 +1117,7 @@ void SelectionOverlay::beginInlineText(const QPointF& imagePoint)
     m_inlineTextEdit->setLineWrapMode(QTextEdit::NoWrap);
     m_inlineTextEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_inlineTextEdit->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_inlineTextEdit->setPlaceholderText(QStringLiteral("Digite…"));
+    m_inlineTextEdit->setPlaceholderText(I18n::text("overlay.typeHere"));
 
     updateInlineTextStyle();
     adjustInlineTextGeometry();
@@ -1128,6 +1202,11 @@ void SelectionOverlay::mousePressEvent(QMouseEvent* event)
             cancelInlineText();
             return;
         }
+        if (m_colorPicker != nullptr && m_colorPicker->isVisible()) {
+            m_colorPicker->hide();
+            update();
+            return;
+        }
         if (m_optionsPopover != nullptr && m_optionsPopover->isVisible()) {
             hideToolOptions();
             return;
@@ -1141,6 +1220,13 @@ void SelectionOverlay::mousePressEvent(QMouseEvent* event)
 
     if (m_optionsPopover != nullptr && m_optionsPopover->isVisible()) {
         hideToolOptions();
+    }
+    if (m_colorPicker != nullptr && m_colorPicker->isVisible()) {
+        const QPoint posInPicker = m_colorPicker->mapFromParent(event->pos());
+        if (!m_colorPicker->rect().contains(posInPicker)) {
+            m_colorPicker->hide();
+            update();
+        }
     }
     if (m_inlineTextEdit != nullptr) {
         commitInlineText();
@@ -1574,6 +1660,11 @@ void SelectionOverlay::keyPressEvent(QKeyEvent* event)
             cancelInlineText();
             return;
         }
+        if (m_colorPicker != nullptr && m_colorPicker->isVisible()) {
+            m_colorPicker->hide();
+            update();
+            return;
+        }
         if (m_optionsPopover != nullptr && m_optionsPopover->isVisible()) {
             hideToolOptions();
             return;
@@ -1616,7 +1707,7 @@ void SelectionOverlay::keyPressEvent(QKeyEvent* event)
     }
 
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
-        performCapture();
+        requestEditFromSelection();
         return;
     }
 
@@ -1641,11 +1732,11 @@ void SelectionOverlay::keyPressEvent(QKeyEvent* event)
     case Qt::Key_M: setTool(AnnotationTool::Marker); return;
     case Qt::Key_BracketLeft:
         setStrokeWidth(m_strokeWidth - 2);
-        showToast(QStringLiteral("Espessura: %1 px").arg(m_strokeWidth));
+        showToast(I18n::text("overlay.thicknessToast").arg(m_strokeWidth));
         return;
     case Qt::Key_BracketRight:
         setStrokeWidth(m_strokeWidth + 2);
-        showToast(QStringLiteral("Espessura: %1 px").arg(m_strokeWidth));
+        showToast(I18n::text("overlay.thicknessToast").arg(m_strokeWidth));
         return;
     default:
         break;
@@ -1723,8 +1814,8 @@ void SelectionOverlay::finishWithAction(OverlayAction action, const QString& sav
     if (m_closeOnAction) {
         accept();
     } else if (action == OverlayAction::Copied) {
-        showToast(QStringLiteral("Copiado para a área de transferência."));
+        showToast(I18n::text("capture.copiedToClipboard"));
     } else if (!savedPath.isEmpty()) {
-        showToast(QStringLiteral("Salvo em %1").arg(savedPath));
+        showToast(I18n::text("capture.savedIn").arg(savedPath));
     }
 }

@@ -1,4 +1,5 @@
 #include "gui/SettingsWidgets.h"
+#include "core/I18n.h"
 
 #include "gui/OverlayToolbar.h"
 
@@ -455,7 +456,7 @@ QString buildEditorStyleSheet(const SettingsThemeColors& colors)
         "  border: 1px solid %6;"
         "}"
         "QLabel#editorToolbarLabel { color: %9; font-size: 12px; background: transparent; }"
-        "QSpinBox#editorWidthSpin {"
+        "QComboBox { background: %14; color: %4; border: 1px solid %3; border-radius: 6px; padding: 4px 8px; font-size: 12px; min-height: 20px; }QComboBox:hover { border-color: %8; }QComboBox QAbstractItemView { background: %7; color: %4; border: 1px solid %8; selection-background-color: %5; selection-color: %6; }QSpinBox#editorWidthSpin {"
         "  background: %14; color: %6; border: 1px solid %3; border-radius: 6px;"
         "  padding: 3px 6px; font-size: 12px; min-height: 20px;"
         "}"
@@ -494,7 +495,7 @@ QWidget* createAboutCard(const QString& configPath, const QString& extraDescript
     cardLayout->setContentsMargins(20, 18, 20, 18);
     cardLayout->setSpacing(8);
 
-    auto* nameLabel = new QLabel(QStringLiteral("ScreenQueen 0.1.0"), card);
+    auto* nameLabel = new QLabel(I18n::text("app.versionLabel"), card);
     nameLabel->setObjectName(QStringLiteral("pageTitleLabel"));
     cardLayout->addWidget(nameLabel);
 
@@ -508,7 +509,7 @@ QWidget* createAboutCard(const QString& configPath, const QString& extraDescript
     stackLabel->setObjectName(QStringLiteral("mutedNote"));
     cardLayout->addWidget(stackLabel);
 
-    auto* pathLabel = new QLabel(QStringLiteral("Configuração: %1").arg(configPath), card);
+    auto* pathLabel = new QLabel(I18n::text("app.configPath").arg(configPath), card);
     pathLabel->setObjectName(QStringLiteral("mutedNote"));
     pathLabel->setTextFormat(Qt::PlainText);
     pathLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -1095,9 +1096,9 @@ ThemeSegmentControl::ThemeSegmentControl(QWidget* parent)
     layout->setSpacing(2);
 
     const QVector<QPair<QString, QString>> options = {
-        {QStringLiteral("dark"), QStringLiteral("Escuro")},
-        {QStringLiteral("light"), QStringLiteral("Claro")},
-        {QStringLiteral("system"), QStringLiteral("Sistema")},
+        {QStringLiteral("dark"), I18n::text("settings.themeDark")},
+        {QStringLiteral("light"), I18n::text("settings.themeLight")},
+        {QStringLiteral("system"), I18n::text("settings.themeSystem")},
     };
 
     for (const auto& option : options) {
@@ -1248,7 +1249,7 @@ void KeycapBadgeRow::rebuildChips()
         }
     }
     if (parts.isEmpty()) {
-        auto* emptyLabel = new QLabel(QStringLiteral("Não definido"), this);
+        auto* emptyLabel = new QLabel(I18n::text("common.undefined"), this);
         emptyLabel->setTextFormat(Qt::PlainText);
         emptyLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
         emptyLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 12px; background: transparent;")
@@ -1384,19 +1385,19 @@ SettingsTitleBar::SettingsTitleBar(const QString& title, QWidget* parent)
     layout->addStretch(1);
 
     auto* minimizeButton = new WindowChromeButton(SettingsIconKind::Minimize, false, this);
-    minimizeButton->setToolTip(QStringLiteral("Minimizar"));
+    minimizeButton->setToolTip(I18n::text("common.minimize"));
     connect(minimizeButton, &QPushButton::clicked, this, &SettingsTitleBar::minimizeRequested);
     m_minimizeButton = minimizeButton;
     layout->addWidget(minimizeButton);
 
     auto* maximizeButton = new WindowChromeButton(SettingsIconKind::Maximize, false, this);
-    maximizeButton->setToolTip(QStringLiteral("Maximizar"));
+    maximizeButton->setToolTip(I18n::text("common.maximize"));
     connect(maximizeButton, &QPushButton::clicked, this, &SettingsTitleBar::maximizeToggleRequested);
     m_maximizeButton = maximizeButton;
     layout->addWidget(maximizeButton);
 
     auto* closeButton = new WindowChromeButton(SettingsIconKind::Close, true, this);
-    closeButton->setToolTip(QStringLiteral("Fechar"));
+    closeButton->setToolTip(I18n::text("common.close"));
     connect(closeButton, &QPushButton::clicked, this, &SettingsTitleBar::closeRequested);
     m_closeButton = closeButton;
     layout->addWidget(closeButton);

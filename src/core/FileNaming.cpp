@@ -1,4 +1,5 @@
 #include "core/FileNaming.h"
+#include "core/I18n.h"
 
 #include <QFileInfo>
 #include <QRegularExpression>
@@ -169,12 +170,12 @@ QString fileDialogFilterForFormat(const QString& format)
 {
     const QString normalized = format.trimmed().toLower();
     if (normalized == QStringLiteral("jpeg") || normalized == QStringLiteral("jpg")) {
-        return QStringLiteral("Imagem JPEG (*.jpg *.jpeg)");
+        return I18n::text("msg.filterJpeg");
     }
     if (normalized == QStringLiteral("webp")) {
-        return QStringLiteral("Imagem WebP (*.webp)");
+        return I18n::text("msg.filterWebp");
     }
-    return QStringLiteral("Imagem PNG (*.png)");
+    return I18n::text("msg.filterPng");
 }
 
 } // namespace FileNaming

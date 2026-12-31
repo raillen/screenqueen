@@ -35,6 +35,7 @@ public:
     void revertDrafts(const ApplicationSettings& committed);
 
 signals:
+    void languageChanged(const QString& language);
     void settingsApplied(const ApplicationSettings& settings);
     void themePreviewChanged(const QString& themeSetting);
     void statusMessageChanged(const QString& message);
@@ -96,6 +97,7 @@ private:
     QLineEdit* m_fileNamePatternEdit = nullptr;
     QLabel* m_previewLabel = nullptr;
     QComboBox* m_imageFormatCombo = nullptr;
+    QComboBox* m_languageCombo = nullptr;
     QComboBox* m_qualityCombo = nullptr;
     QSpinBox* m_qualitySpin = nullptr;
     QComboBox* m_timerCombo = nullptr;
@@ -117,6 +119,7 @@ private:
     QLineEdit* m_monitorShortcutEdit = nullptr;
     QLineEdit* m_fullShortcutEdit = nullptr;
     QLineEdit* m_openShortcutEdit = nullptr;
+    QLineEdit* m_freezeShortcutEdit = nullptr;
     QLabel* m_shortcutStatusLabel = nullptr;
     QLabel* m_systemDefaultStatusLabel = nullptr;
     QPushButton* m_enableSystemDefaultButton = nullptr;

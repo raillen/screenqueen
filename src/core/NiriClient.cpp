@@ -1,4 +1,5 @@
 #include "core/NiriClient.h"
+#include "core/I18n.h"
 
 #include "core/NiriConfiguration.h"
 #include "core/ProcessRunner.h"
@@ -28,9 +29,9 @@ QString processFailureMessage(const ProcessResult& result, const QString& action
         detail = result.errorMessage;
     }
     if (detail.isEmpty()) {
-        return QStringLiteral("%1 falhou (código %2).").arg(action).arg(result.exitCode);
+        return I18n::text("msg.processFailedCode").arg(action).arg(result.exitCode);
     }
-    return QStringLiteral("%1 falhou: %2").arg(action, detail);
+    return I18n::text("msg.processFailedMsg").arg(action, detail);
 }
 
 std::optional<QJsonObject> findWindowObject(const QJsonValue& value)
@@ -94,7 +95,7 @@ std::optional<NiriWindowInfo> NiriClient::pickWindow(QString* errorMessage) cons
 {
     if (!isAvailable()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O comando niri não foi encontrado.");
+            *errorMessage = I18n::text("msg.niriCommandNotFound");
         }
         return std::nullopt;
     }
@@ -111,7 +112,7 @@ std::optional<NiriWindowInfo> NiriClient::pickWindow(QString* errorMessage) cons
     const QJsonDocument document = QJsonDocument::fromJson(process.standardOutput);
     if (document.isNull()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Resposta inválida de niri msg pick-window.");
+            *errorMessage = I18n::text("msg.invalidPickWindowReply");
         }
         return std::nullopt;
     }
@@ -121,7 +122,7 @@ std::optional<NiriWindowInfo> NiriClient::pickWindow(QString* errorMessage) cons
                                                                         : QJsonValue(document.object()));
     if (!windowObject.has_value()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Nenhuma janela foi retornada por niri msg pick-window.");
+            *errorMessage = I18n::text("msg.noWindowReturned");
         }
         return std::nullopt;
     }
@@ -132,7 +133,7 @@ std::optional<NiriWindowInfo> NiriClient::pickWindow(QString* errorMessage) cons
     window.appId = windowObject->value(QStringLiteral("app_id")).toString();
     if (window.id < 0) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("A janela selecionada não possui um id válido.");
+            *errorMessage = I18n::text("msg.invalidWindowIdDetail");
         }
         return std::nullopt;
     }
@@ -143,7 +144,7 @@ std::optional<QString> NiriClient::focusedOutputName(QString* errorMessage) cons
 {
     if (!isAvailable()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O comando niri não foi encontrado.");
+            *errorMessage = I18n::text("msg.niriCommandNotFound");
         }
         return std::nullopt;
     }
@@ -159,14 +160,14 @@ std::optional<QString> NiriClient::focusedOutputName(QString* errorMessage) cons
     const QJsonDocument document = QJsonDocument::fromJson(process.standardOutput);
     if (!document.isObject()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Resposta inválida de niri msg focused-output.");
+            *errorMessage = I18n::text("msg.invalidFocusedOutputReply");
         }
         return std::nullopt;
     }
     const QString name = document.object().value(QStringLiteral("name")).toString();
     if (name.isEmpty()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O niri não retornou o nome da tela focada.");
+            *errorMessage = I18n::text("msg.niriNoFocusedName");
         }
         return std::nullopt;
     }
@@ -177,7 +178,7 @@ std::optional<QImage> NiriClient::screenshotWindow(int windowId, QString* errorM
 {
     if (!isAvailable()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("O comando niri não foi encontrado.");
+            *errorMessage = I18n::text("msg.niriCommandNotFound");
         }
         return std::nullopt;
     }
@@ -248,8 +249,7 @@ std::optional<QImage> NiriClient::screenshotWindow(int windowId, QString* errorM
     }
 
     if (errorMessage != nullptr) {
-        *errorMessage = QStringLiteral("O niri capturou a janela, mas a imagem não pôde ser lida. "
-                                       "Verifique o screenshot-path do niri ou instale wl-clipboard.");
+        *errorMessage = I18n::text("msg.niriImageUnreadable");
     }
     return std::nullopt;
 }

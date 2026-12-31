@@ -24,9 +24,13 @@ add_library(screenqueen_core STATIC
     src/core/DesktopIntegration.cpp
     src/core/FileNaming.cpp
     src/core/ImageFileWriter.cpp
+    src/core/ImageStyling.cpp
+    src/core/I18n.cpp
     src/core/NiriClient.cpp
     src/core/NiriConfiguration.cpp
     src/core/ProcessRunner.cpp
+    src/core/ScrollStitcher.cpp
+    src/core/ScrollCaptureSession.cpp
     src/core/ShortcutInstaller.cpp
     src/core/CaptureService.cpp
 )
@@ -37,10 +41,12 @@ target_link_libraries(screenqueen_core PUBLIC Qt6::Core Qt6::Gui Qt6::DBus)
 add_library(screenqueen_gui STATIC
     src/gui/AnnotationCanvas.cpp
     src/gui/AnnotationDocument.cpp
+    src/gui/ColorPickerPopover.cpp
     src/gui/ControlWindow.cpp
     src/gui/EditorWindow.cpp
     src/gui/OverlayToolbar.cpp
     src/gui/SaveFileDialog.cpp
+    src/gui/ScrollCaptureIndicator.cpp
     src/gui/SelectionOverlay.cpp
     src/gui/SettingsWidgets.cpp
     src/gui/SettingsPanel.cpp
@@ -59,11 +65,14 @@ target_link_libraries(screenqueen PRIVATE screenqueen_gui)
 install(TARGETS screenqueen RUNTIME DESTINATION bin)
 install(FILES resources/screenqueen.desktop DESTINATION share/applications)
 install(FILES resources/screenqueen.svg DESTINATION share/icons/hicolor/scalable/apps)
+install(FILES resources/screenqueen.png DESTINATION share/icons/hicolor/512x512/apps)
+install(FILES translations/pt_BR.yaml translations/en_US.yaml DESTINATION share/screenqueen/translations)
 
 enable_testing()
 
 add_executable(screenqueen_tests
     tests/test_core.cpp
+    resources/resources.qrc
 )
 
 target_link_libraries(screenqueen_tests PRIVATE screenqueen_core Qt6::Test)

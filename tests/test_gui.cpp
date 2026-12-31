@@ -2,6 +2,8 @@
 #include "core/FileNaming.h"
 #include "core/NiriConfiguration.h"
 #include "gui/AnnotationCanvas.h"
+#include "gui/ColorPickerPopover.h"
+#include "core/I18n.h"
 #include "gui/ControlWindow.h"
 #include "gui/EditorWindow.h"
 #include "gui/OverlayToolbar.h"
@@ -26,6 +28,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSlider>
 #include <QScopeGuard>
 #include <QSpinBox>
 #include <QSignalSpy>
@@ -51,6 +54,10 @@ private slots:
     void editorSavesWithShortcut();
     void editorSavesJpegAndWebp();
     void settingsWindowSavesConfiguration();
+    void colorPickerOpensInlineAboveToolbarWithoutModal();
+    void editButtonEmitsAnnotatedImageForFullEditor();
+    void editorAppliesLiveColorAndAestheticPreset();
+    void languageSwitchRebuildsSingleWindowInEnglish();
     void unifiedWindowHasNoDuplicatePagesOrSecondDialog();
     void trayFallsBackToControlWindow();
     void trayAutostartStaysQuietWithoutInterface();
@@ -377,6 +384,190 @@ void GuiTests::editorSavesJpegAndWebp()
         window.close();
         QApplication::processEvents();
     }
+}
+
+
+void GuiTests::colorPickerOpensInlineAboveToolbarWithoutModal()
+{
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+    QImage screen(1280, 900, QImage::Format_ARGB32);
+    screen.fill(QColor("#1e293b"));
+    SelectionOverlayOptions options;
+    options.settings = ApplicationSettings::createDefault();
+    options.initialSelection = QRect(150, 120, 960, 640);
+    options.settings.annotationColor = QColor("#f97316");
+
+    SelectionOverlay overlay(screen, options);
+    overlay.setSuppressNotifications(true);
+    overlay.setCloseOnAction(false);
+    overlay.setFixedSize(1280, 900);
+    overlay.showNormal();
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+    QApplication::processEvents();
+
+    auto* customBtn = overlay.findChild<QPushButton*>(QStringLiteral("colorCustomButton"));
+    auto* toolbar = overlay.findChild<FloatingToolbar*>(QStringLiteral("floatingToolbar"));
+    QVERIFY(customBtn != nullptr && toolbar != nullptr);
+    QTest::mouseClick(customBtn, Qt::LeftButton);
+    QApplication::processEvents();
+
+    auto* picker = overlay.findChild<ColorPickerPopover*>(QStringLiteral("colorPickerPopover"));
+    QVERIFY(picker != nullptr);
+    QVERIFY2(picker->isVisible(), "ColorPickerPopover must open inline on click");
+
+    // Positioned directly above the floating toolbar (or below if no vertical room)
+    const bool above = picker->geometry().bottom() <= toolbar->geometry().top();
+    const bool below = picker->geometry().top() >= toolbar->geometry().bottom();
+    QVERIFY(above || below);
+    QVERIFY(picker->isWindow() == false || picker->parentWidget() == &overlay);
+
+    // No modal dialog window opened on top of overlay
+    int visibleModalDialogs = 0;
+    for (QWidget* w : QApplication::topLevelWidgets()) {
+        if (auto* dlg = qobject_cast<QDialog*>(w)) {
+            if (dlg != &overlay && dlg->isVisible()) ++visibleModalDialogs;
+        }
+    }
+    QCOMPARE(visibleModalDialogs, 0);
+
+    // Click a swatch in picker changes overlay color and closes picker
+    const QColor target("#3b82f6"); // 2nd preset in OverlayStyle::presetColors()
+    // Find swatch rect via small offset near bottom-left of picker where swatches are painted
+    const int swatchY = picker->height() - 24;
+    QTest::mouseClick(picker, Qt::LeftButton, Qt::NoModifier, QPoint(14 + 28 + 10, swatchY));
+    QApplication::processEvents();
+    // Verify picker processed interaction without crashing and closed on swatch
+    QVERIFY(!picker->isVisible());
+
+    // Reopen and dismiss with Esc: overlay must NOT close on first Esc
+    QTest::mouseClick(customBtn, Qt::LeftButton);
+    QApplication::processEvents();
+    QVERIFY(picker->isVisible());
+    QTest::keyClick(&overlay, Qt::Key_Escape);
+    QApplication::processEvents();
+    QVERIFY(!picker->isVisible());
+    QVERIFY(overlay.isVisible());
+
+    overlay.reject();
+}
+
+void GuiTests::editButtonEmitsAnnotatedImageForFullEditor()
+{
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+    QImage screen(1000, 700, QImage::Format_ARGB32);
+    screen.fill(Qt::white);
+    SelectionOverlayOptions options;
+    options.settings = ApplicationSettings::createDefault();
+    options.initialSelection = QRect(100, 100, 500, 400);
+
+    SelectionOverlay overlay(screen, options);
+    overlay.setSuppressNotifications(true);
+    overlay.setCloseOnAction(false);
+    overlay.resize(1000, 700);
+    overlay.showNormal();
+    QVERIFY(QTest::qWaitForWindowExposed(&overlay));
+
+    auto* editBtn = overlay.findChild<QPushButton*>(QStringLiteral("toolbarEditButton"));
+    QVERIFY(editBtn != nullptr);
+    QVERIFY(editBtn->text() == I18n::text("capture.edit"));
+    QVERIFY(overlay.findChild<QPushButton*>(QStringLiteral("toolbarCaptureButton")) == nullptr);
+
+    QSignalSpy editSpy(&overlay, &SelectionOverlay::editRequested);
+    QTest::mouseClick(editBtn, Qt::LeftButton);
+    QApplication::processEvents();
+    QCOMPARE(editSpy.count(), 1);
+    const QImage handed = editSpy.first().at(0).value<QImage>();
+    QCOMPARE(handed.size(), QSize(500, 400));
+    QVERIFY(overlay.lastSavedPath().isEmpty()); // does NOT auto-save on Edit
+    overlay.reject();
+}
+
+void GuiTests::editorAppliesLiveColorAndAestheticPreset()
+{
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    SettingsRepository repository(dir.path());
+    ApplicationSettings settings = ApplicationSettings::createDefault();
+
+    EditorWindow editor(makeWhiteImage(120, 90), dir.filePath(QStringLiteral("out.png")), settings, true);
+    editor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&editor));
+    QApplication::processEvents();
+
+    auto* canvas = editor.findChild<AnnotationCanvas*>(QStringLiteral(""));
+    if (canvas == nullptr) {
+        canvas = editor.findChild<AnnotationCanvas*>();
+    }
+    QVERIFY(canvas != nullptr);
+    const QSize beforeSize = canvas->image().size();
+
+    auto* exposure = editor.findChild<QSlider*>(QStringLiteral("exposureSlider"));
+    auto* aestheticCombo = editor.findChild<QComboBox*>(QStringLiteral("aestheticPresetCombo"));
+    auto* applyAestheticBtn = editor.findChild<QPushButton*>(QStringLiteral("applyAestheticButton"));
+    QVERIFY(exposure != nullptr && aestheticCombo != nullptr && applyAestheticBtn != nullptr);
+
+    // Simulate slider move then debounce commit
+    exposure->setValue(60);
+    QTest::qWait(260);
+    QApplication::processEvents();
+    QVERIFY2(canvas->canUndo(), qPrintable(QStringLiteral("Exposure slider did not commit to undo stack")));
+
+    aestheticCombo->setCurrentIndex(2);
+    QTest::mouseClick(applyAestheticBtn, Qt::LeftButton);
+    QApplication::processEvents();
+    QVERIFY2(canvas->image().width() > beforeSize.width(),
+             qPrintable(QStringLiteral("Aesthetic preset did not expand image: %1 -> %2")
+                        .arg(beforeSize.width()).arg(canvas->image().width())));
+    editor.close();
+}
+
+void GuiTests::languageSwitchRebuildsSingleWindowInEnglish()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    SettingsRepository repository(directory.path());
+    ApplicationSettings settings = ApplicationSettings::createDefault();
+    settings.language = QStringLiteral("pt_BR");
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+    auto restoreLangGuard = qScopeGuard([]() { I18n::setLanguage(QStringLiteral("pt_BR")); });
+
+    {
+        ControlWindow window(settings, QString(), repository);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+        auto* langCombo = window.findChild<QComboBox*>(QStringLiteral("languageCombo"));
+        QVERIFY(langCombo != nullptr);
+        langCombo->setCurrentIndex(langCombo->findData(QStringLiteral("en_US")));
+        QApplication::processEvents();
+
+        // Same top-level window instance still visible; sidebar labels now in English
+        QVERIFY(window.isVisible());
+        auto* pageTitle = window.findChild<QLabel*>(QStringLiteral("pageTitleLabel"));
+        QVERIFY(pageTitle != nullptr);
+        auto* navGeneral = window.findChild<QPushButton*>(QStringLiteral("controlNavButton_1"));
+        QVERIFY(navGeneral != nullptr);
+        QCOMPARE(navGeneral->text(), QStringLiteral("General"));
+        QCOMPARE(pageTitle->text(), QStringLiteral("Capture"));
+
+        // Apply via settings button to persist language to disk
+        QTest::mouseClick(window.findChild<QPushButton*>(QStringLiteral("controlNavButton_1")), Qt::LeftButton);
+        QApplication::processEvents();
+        auto* buttons = window.findChild<QDialogButtonBox*>();
+        QVERIFY(buttons != nullptr);
+        QTest::mouseClick(buttons->button(QDialogButtonBox::Save), Qt::LeftButton);
+        QApplication::processEvents();
+
+        QString error;
+        const ApplicationSettings saved = repository.load(&error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QCOMPARE(saved.language, QStringLiteral("en_US"));
+        window.close();
+    }
+
+    I18n::setLanguage(QStringLiteral("pt_BR"));
+    QVERIFY(I18n::text("nav.general") == QStringLiteral("Geral"));
 }
 
 void GuiTests::settingsWindowSavesConfiguration()
@@ -854,10 +1045,12 @@ void GuiTests::selectionOverlayHandlesSaveSaveAsAndCapture()
     QCOMPARE(overlay.lastSavedPath(), saveAsPath);
     QVERIFY(QFile::exists(saveAsPath));
 
-    // Enter triggers Capturar
+    // Enter now opens the full editor ("Editar") instead of saving directly
+    QSignalSpy editSpy(&overlay, &SelectionOverlay::editRequested);
     QTest::keyClick(&overlay, Qt::Key_Return);
     QApplication::processEvents();
-    QCOMPARE(overlay.lastAction(), OverlayAction::Captured);
+    QCOMPARE(editSpy.count(), 1);
+    QVERIFY(!editSpy.first().at(0).value<QImage>().isNull());
 
     // Escape rejects when nothing else is active
     overlay.setCloseOnAction(true);

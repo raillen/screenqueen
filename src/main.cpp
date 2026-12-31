@@ -1,4 +1,5 @@
 #include "core/ApplicationSettings.h"
+#include "core/I18n.h"
 #include "core/CaptureService.h"
 #include "core/DesktopIntegration.h"
 #include "core/FileNaming.h"
@@ -7,6 +8,8 @@
 #include "gui/ControlWindow.h"
 #include "gui/EditorWindow.h"
 #include "gui/SaveFileDialog.h"
+#include "gui/ScrollCaptureIndicator.h"
+#include "core/ScrollStitcher.h"
 #include "gui/SelectionOverlay.h"
 #include "gui/TrayApplication.h"
 
@@ -22,6 +25,10 @@
 #include <QScreen>
 #include <QTextStream>
 #include <QThread>
+#include <QTimer>
+#include <QElapsedTimer>
+#include "core/ProcessRunner.h"
+#include "core/ScrollCaptureSession.h"
 #include <QWindow>
 
 #include <algorithm>
@@ -69,7 +76,8 @@ QScreen* findScreenByName(const QString& outputName)
 }
 
 int runSelectionOverlay(const QImage& image, const ApplicationSettings& settings,
-                        const QRect& initialSelection, bool copyAllowed, QScreen* targetScreen = nullptr)
+                        const QRect& initialSelection, bool copyAllowed, QScreen* targetScreen = nullptr,
+                        QApplication* application = nullptr)
 {
     SelectionOverlayOptions overlayOptions;
     overlayOptions.settings = settings;
@@ -78,6 +86,10 @@ int runSelectionOverlay(const QImage& image, const ApplicationSettings& settings
     overlayOptions.notifyOnFinish = true;
 
     SelectionOverlay overlay(image, overlayOptions);
+    QImage pendingEditImage;
+    QObject::connect(&overlay, &SelectionOverlay::editRequested, [&](const QImage& edited) {
+        pendingEditImage = edited;
+    });
     if (targetScreen != nullptr) {
         (void)overlay.winId();
         if (overlay.windowHandle() != nullptr) {
@@ -99,9 +111,139 @@ int runSelectionOverlay(const QImage& image, const ApplicationSettings& settings
     overlay.activateWindow();
     eventLoop.exec();
 
+    if (!pendingEditImage.isNull()) {
+        const QString suggested = FileNaming::suggestedFilePath(settings.saveDirectory,
+                                                               settings.fileNamePattern,
+                                                               settings.imageFormat);
+        EditorWindow editor(pendingEditImage, suggested, settings, true);
+        editor.show();
+        if (application != nullptr) {
+            return application->exec();
+        }
+        return 0;
+    }
     if (dialogResult == QDialog::Accepted && !overlay.lastSavedPath().isEmpty()) {
         QTextStream(stdout) << overlay.lastSavedPath() << '\n';
     }
+    return 0;
+}
+
+
+int runScrollingCapture(QApplication& application, const ApplicationSettings& settings,
+                        bool openEditor)
+{
+    // 1. Seleciona a área de rolagem via slurp (some totalmente antes de iniciar o polling).
+    const ProcessResult sel = ProcessRunner::run(QStringLiteral("slurp"), {}, 60000);
+    if (!sel.succeeded()) {
+        return 0;
+    }
+    const std::optional<QRect> region = SelectionParsing::parseRegion(QString::fromUtf8(sel.standardOutput).trimmed());
+    if (!region.has_value() || region->width() < 16 || region->height() < 16) {
+        return 0;
+    }
+
+    // 2. Indicador com Esc / Concluir — posicionado fora da área selecionada quando possível
+    ScrollCaptureIndicator indicator(region.value());
+    indicator.show();
+    bool stopRequested = false;
+    QObject::connect(&indicator, &ScrollCaptureIndicator::cancelRequested, &indicator, [&]() {
+        stopRequested = true;
+        indicator.reject();
+    });
+    QObject::connect(&indicator, &ScrollCaptureIndicator::finishRequested, &indicator, [&]() {
+        stopRequested = true;
+        indicator.accept();
+    });
+
+    QEventLoop loop;
+    QTimer pump;
+    pump.setInterval(110);
+
+    QImage stitched = CaptureService::grabRectangleWithGrim(region.value(), settings.includeCursor);
+    if (stitched.isNull()) {
+        indicator.close();
+        showError(I18n::text("capture.captureFailed"), I18n::text("msg.grimNoImage"));
+        return 1;
+    }
+    QImage lastFrame = stitched;
+    QElapsedTimer totalTimer;
+    totalTimer.start();
+    qint64 lastMoveMs = 0;
+    bool movedOnce = false;
+    int stableSamples = 0;
+    int noGrowthCount = 0;
+
+    QObject::connect(&pump, &QTimer::timeout, [&]() {
+        loop.quit();
+    });
+
+    while (!stopRequested) {
+        pump.start();
+        loop.exec();
+        if (stopRequested) break;
+
+        QImage frame = CaptureService::grabRectangleWithGrim(region.value(), settings.includeCursor);
+        if (frame.isNull()) {
+            continue;
+        }
+        const double delta = ScrollCaptureSession::meanAbsDiff(frame, lastFrame);
+        lastFrame = frame;
+        const qint64 nowMs = totalTimer.elapsed();
+
+        if (delta > 1.5) {
+            stableSamples = 0;
+            lastMoveMs = nowMs;
+            // Durante o movimento costuramos incrementalmente para não perder trechos em scroll rápido
+            if (movedOnce) {
+                const int beforeH = stitched.height();
+                ScrollStitcher::appendStitched(frame, &stitched);
+                if (stitched.height() > beforeH) noGrowthCount = 0;
+            }
+            movedOnce = true;
+            continue;
+        }
+
+        ++stableSamples;
+        if (stableSamples == 2 && movedOnce) {
+            // Após assentar, garante que o último trecho estável esteja costurado
+            const int beforeH = stitched.height();
+            ScrollStitcher::appendStitched(frame, &stitched);
+            if (stitched.height() == beforeH) {
+                ++noGrowthCount;
+            } else {
+                noGrowthCount = 0;
+            }
+        }
+
+        if (movedOnce && nowMs - lastMoveMs >= 2600) {
+            break; // scroll parou — conclui automaticamente
+        }
+        if (nowMs >= 90000 || noGrowthCount >= 5 || stitched.height() >= 32000) {
+            break;
+        }
+    }
+    pump.stop();
+    indicator.close();
+    indicator.hide();
+    application.processEvents();
+
+    if (stitched.isNull()) {
+        return 0;
+    }
+
+    // 3. Abre o editor completo (ou salva direto se --no-editor)
+    if (openEditor) {
+        const QString suggested = FileNaming::suggestedFilePath(settings.saveDirectory, settings.fileNamePattern, settings.imageFormat);
+        EditorWindow editor(stitched, suggested, settings, true);
+        editor.show();
+        return application.exec();
+    }
+    QString savedPath, error;
+    if (!saveImageDirectly(stitched, settings, &savedPath, &error)) {
+        showError(I18n::text("common.saveCapture"), error);
+        return 1;
+    }
+    QTextStream(stdout) << savedPath << '\n';
     return 0;
 }
 
@@ -122,44 +264,43 @@ int main(int argc, char** argv)
     QApplication application(argc, argv);
     QApplication::setApplicationName(QStringLiteral("ScreenQueen"));
     QApplication::setApplicationDisplayName(QStringLiteral("ScreenQueen"));
+    I18n::initialize();
     QApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QApplication::setDesktopFileName(QStringLiteral("screenqueen"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/screenqueen.svg")));
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral(
-        "Captura de tela para o niri, com seleção de região, janela ou monitor, "
-        "anotações, marcações, setas, texto, pixelação e “Salvar como” no editor."));
+    parser.setApplicationDescription(I18n::text("app.descriptionCli"));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("comando"),
-                                 QStringLiteral("capture, edit, settings, window ou tray (padrão: window)."));
+                                 I18n::text("msg.positionalHelpShort"));
     parser.addPositionalArgument(QStringLiteral("arquivo"),
-                                 QStringLiteral("Imagem para o comando edit."));
+                                 I18n::text("msg.fileArgHelp"));
 
     QCommandLineOption modeOption(QStringLiteral("mode"),
-                                  QStringLiteral("Modo de captura: region, window, monitor, screen ou full."),
+                                  I18n::text("msg.modeOptionHelp"),
                                   QStringLiteral("modo"), QStringLiteral("region"));
     QCommandLineOption regionOption(QStringLiteral("region"),
-                                    QStringLiteral("Região explícita no formato “x,y wxh”, em vez de abrir o seletor."),
+                                    I18n::text("msg.regionOptionHelp"),
                                     QStringLiteral("região"));
     QCommandLineOption outputOption(QStringLiteral("output"),
-                                    QStringLiteral("Nome do monitor para captura direta (ex.: HDMI-A-1)."),
+                                    I18n::text("msg.outputOptionHelp"),
                                     QStringLiteral("monitor"));
     QCommandLineOption windowOption(QStringLiteral("window-id"),
-                                    QStringLiteral("Id da janela para captura direta, sem abrir o seletor do niri."),
+                                    I18n::text("msg.windowOptionHelp"),
                                     QStringLiteral("id"));
     QCommandLineOption delayOption(QStringLiteral("delay"),
-                                   QStringLiteral("Atraso em segundos antes de capturar (0 a 60)."),
+                                   I18n::text("msg.delayOptionHelp"),
                                    QStringLiteral("segundos"));
     QCommandLineOption noEditorOption(QStringLiteral("no-editor"),
-                                      QStringLiteral("Salvar direto, sem abrir o editor de anotações."));
+                                      I18n::text("msg.noEditorOptionHelp"));
     QCommandLineOption noCopyOption(QStringLiteral("no-copy"),
-                                    QStringLiteral("Não copiar a captura para a área de transferência."));
+                                    I18n::text("msg.noCopyOptionHelp"));
     QCommandLineOption autostartOption(QStringLiteral("autostart"),
-                                       QStringLiteral("Uso pelo autostart: não abre janela quando a bandeja não existe."));
+                                       I18n::text("msg.autostartOptionHelp"));
     QCommandLineOption noTrayOption(QStringLiteral("no-tray"),
-                                    QStringLiteral("Não usar a bandeja; abrir a janela de controle."));
+                                    I18n::text("msg.noTrayOptionHelp"));
     parser.addOption(modeOption);
     parser.addOption(regionOption);
     parser.addOption(outputOption);
@@ -178,6 +319,7 @@ int main(int argc, char** argv)
     QString settingsError;
     ApplicationSettings settings = repository.load(&settingsError);
     settings.validate();
+    I18n::setLanguage(settings.language);
     if (!settingsError.isEmpty()) {
         QTextStream(stderr) << settingsError << '\n';
     }
@@ -193,6 +335,7 @@ int main(int argc, char** argv)
         QObject::connect(&window, &ControlWindow::settingsApplied, [&](const ApplicationSettings& applied) {
             settings = applied;
             settings.validate();
+            I18n::setLanguage(settings.language);
         });
         QObject::connect(&window, &ControlWindow::quitRequested, &application, &QApplication::quit);
         if (command != QStringLiteral("window")) {
@@ -223,13 +366,13 @@ int main(int argc, char** argv)
 
     if (command == QStringLiteral("edit")) {
         if (positional.size() < 2) {
-            showError(QStringLiteral("ScreenQueen"), QStringLiteral("Informe o arquivo de imagem para editar."));
+            showError(QStringLiteral("ScreenQueen"), I18n::text("msg.askImagePath"));
             return 2;
         }
         QImage image;
         if (!image.load(positional.at(1))) {
             showError(QStringLiteral("ScreenQueen"),
-                      QStringLiteral("Não foi possível abrir a imagem: %1").arg(positional.at(1)));
+                      I18n::text("msg.saveFailedImage").arg(positional.at(1)));
             return 1;
         }
         EditorWindow window(image, QFileInfo(positional.at(1)).absoluteFilePath(), settings, false);
@@ -241,7 +384,7 @@ int main(int argc, char** argv)
         const std::optional<CaptureMode> mode = captureModeFromName(parser.value(modeOption));
         if (!mode.has_value()) {
             showError(QStringLiteral("ScreenQueen"),
-                      QStringLiteral("Modo de captura inválido: %1").arg(parser.value(modeOption)));
+                      I18n::text("msg.invalidMode").arg(parser.value(modeOption)));
             return 2;
         }
 
@@ -253,7 +396,7 @@ int main(int argc, char** argv)
             const std::optional<QRect> region = SelectionParsing::parseRegion(parser.value(regionOption));
             if (!region.has_value()) {
                 showError(QStringLiteral("ScreenQueen"),
-                          QStringLiteral("Região inválida. Use “x,y wxh”, por exemplo: 100,100 640x480."));
+                          I18n::text("msg.invalidRegion"));
                 return 2;
             }
             options.region = region.value();
@@ -265,7 +408,7 @@ int main(int argc, char** argv)
             bool ok = false;
             const int identifier = parser.value(windowOption).toInt(&ok);
             if (!ok || identifier < 0) {
-                showError(QStringLiteral("ScreenQueen"), QStringLiteral("Id de janela inválido."));
+                showError(QStringLiteral("ScreenQueen"), I18n::text("msg.invalidWindowId"));
                 return 2;
             }
             options.windowId = identifier;
@@ -277,7 +420,7 @@ int main(int argc, char** argv)
             const int value = parser.value(delayOption).toInt(&ok);
             if (!ok || value < 0 || value > 60) {
                 showError(QStringLiteral("ScreenQueen"),
-                          QStringLiteral("Atraso inválido. Use um valor entre 0 e 60 segundos."));
+                          I18n::text("msg.invalidDelay"));
                 return 2;
             }
             delaySeconds = value;
@@ -285,7 +428,7 @@ int main(int argc, char** argv)
         if (delaySeconds > 0) {
             if (settings.notificationsEnabled) {
                 DesktopIntegration::notify(QStringLiteral("ScreenQueen"),
-                                           QStringLiteral("Capturando em %1 segundo(s)…").arg(delaySeconds));
+                                           I18n::text("capture.capturingDelay").arg(delaySeconds));
             }
             QThread::msleep(static_cast<unsigned long>(delaySeconds) * 1000UL);
         }
@@ -298,14 +441,18 @@ int main(int argc, char** argv)
         if (openEditor && options.mode == CaptureMode::Region && !options.region.has_value()) {
             const CaptureOutcome screenCapture = captureService.captureFocusedOrFullScreen(options.includeCursor);
             if (!screenCapture.success || screenCapture.image.isNull()) {
-                showError(QStringLiteral("Captura falhou"), screenCapture.message);
+                showError(I18n::text("capture.captureFailed"), screenCapture.message);
                 return 1;
             }
             const bool isMultiScreenFallback = !niri.isAvailable() && QGuiApplication::screens().size() > 1;
             if (isMultiScreenFallback || imageExceedsScreenPhysicalSize(screenCapture.image, QGuiApplication::primaryScreen())) {
                 return runEditorWindow(application, screenCapture.image, settings);
             }
-            return runSelectionOverlay(screenCapture.image, settings, QRect(), copyAllowed);
+            return runSelectionOverlay(screenCapture.image, settings, QRect(), copyAllowed, nullptr, &application);
+        }
+
+        if (options.mode == CaptureMode::Scrolling) {
+            return runScrollingCapture(application, settings, openEditor);
         }
 
         const CaptureOutcome result = captureService.capture(options);
@@ -313,11 +460,15 @@ int main(int argc, char** argv)
             return 0;
         }
         if (!result.success || result.image.isNull()) {
-            showError(QStringLiteral("Captura falhou"), result.message);
+            showError(I18n::text("capture.captureFailed"), result.message);
             return 1;
         }
 
-        if (!openEditor) {
+        if (options.mode == CaptureMode::Freeze) {
+            return runSelectionOverlay(result.image, settings, result.image.rect(), copyAllowed, QGuiApplication::primaryScreen(), &application);
+        }
+        const bool directStitchedResult = options.mode == CaptureMode::Scrolling;
+        if (!openEditor || directStitchedResult) {
             QString targetPath;
             if (settings.askWhereToSave) {
                 const QString suggested = FileNaming::suggestedFilePath(
@@ -341,15 +492,15 @@ int main(int argc, char** argv)
                 ? saveImageDirectly(result.image, settings, &savedPath, &saveError)
                 : ImageFileWriter::saveImage(result.image, targetPath, settings, &savedPath, &saveError);
             if (!savedOk) {
-                showError(QStringLiteral("Salvar captura"), saveError);
+                showError(I18n::text("common.saveCapture"), saveError);
                 return 1;
             }
             QTextStream(stdout) << savedPath << '\n';
             if (settings.notificationsEnabled) {
                 const QString message = copyFailed
-                    ? QStringLiteral("%1 (falha ao copiar: %2)").arg(savedPath, clipboardError)
+                    ? I18n::text("capture.copiedWithIssue").arg(savedPath, clipboardError)
                     : savedPath;
-                DesktopIntegration::notify(QStringLiteral("Captura salva"), message);
+                DesktopIntegration::notify(I18n::text("capture.captureSaved"), message);
             }
             return 0;
         }
@@ -366,10 +517,10 @@ int main(int argc, char** argv)
             return runEditorWindow(application, result.image, settings);
         }
 
-        return runSelectionOverlay(result.image, settings, result.image.rect(), copyAllowed, targetScreen);
+        return runSelectionOverlay(result.image, settings, result.image.rect(), copyAllowed, targetScreen, &application);
     }
 
     showError(QStringLiteral("ScreenQueen"),
-              QStringLiteral("Comando desconhecido: %1\nComandos: capture, edit, settings, window, tray.").arg(command));
+              I18n::text("msg.unknownCommand").arg(command));
     return 2;
 }

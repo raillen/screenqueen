@@ -1,4 +1,5 @@
 #include "core/ProcessRunner.h"
+#include "core/I18n.h"
 
 #include <QFileInfo>
 #include <QProcess>
@@ -38,7 +39,7 @@ ProcessResult ProcessRunner::runInternal(const QString& program, const QStringLi
     ProcessResult result;
     const QString executable = findExecutable(program);
     if (executable.isEmpty()) {
-        result.errorMessage = QStringLiteral("Programa não encontrado: %1").arg(program);
+        result.errorMessage = I18n::text("msg.programNotFound").arg(program);
         return result;
     }
 
@@ -50,7 +51,7 @@ ProcessResult ProcessRunner::runInternal(const QString& program, const QStringLi
 
     process.start(executable, arguments);
     if (!process.waitForStarted(5000)) {
-        result.errorMessage = QStringLiteral("Não foi possível iniciar %1: %2").arg(program, process.errorString());
+        result.errorMessage = I18n::text("msg.cannotStartProcess").arg(program, process.errorString());
         return result;
     }
     result.started = true;
@@ -75,14 +76,14 @@ ProcessResult ProcessRunner::runInternal(const QString& program, const QStringLi
         result.timedOut = true;
         process.kill();
         process.waitForFinished(1000);
-        result.errorMessage = QStringLiteral("Tempo limite ao executar %1").arg(program);
+        result.errorMessage = I18n::text("msg.timeoutRunning").arg(program);
         return result;
     }
 
     result.finished = true;
     result.exitCode = process.exitCode();
     if (process.exitStatus() == QProcess::CrashExit) {
-        result.errorMessage = QStringLiteral("%1 terminou de forma inesperada.").arg(program);
+        result.errorMessage = I18n::text("msg.processExitedUnexpectedly").arg(program);
     } else if (process.error() != QProcess::UnknownError) {
         result.errorMessage = QStringLiteral("%1: %2").arg(program, process.errorString());
     }

@@ -100,6 +100,7 @@ public:
     bool isCompact() const;
     int fullWidth() const;
     QRect toolButtonGeometryInToolbar(AnnotationTool tool) const;
+    QRect customColorButtonGeometryInToolbar() const;
 
 signals:
     void toolSelected(AnnotationTool tool);
@@ -112,7 +113,7 @@ signals:
     void clearRequested();
     void copyRequested();
     void saveRequested(bool saveAs);
-    void captureRequested();
+    void editRequested();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -155,5 +156,5 @@ private:
     QPushButton* m_clearButton = nullptr;
     QPushButton* m_copyButton = nullptr;
     QPushButton* m_saveButton = nullptr;
-    QPushButton* m_captureButton = nullptr;
+    QPushButton* m_editButton = nullptr;
 };

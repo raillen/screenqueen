@@ -1,4 +1,5 @@
 #include "core/ApplicationSettings.h"
+#include "core/I18n.h"
 
 #include "core/FileNaming.h"
 
@@ -31,6 +32,7 @@ QJsonObject ApplicationSettings::toJson() const
     object.insert(QStringLiteral("trayEnabled"), trayEnabled);
     object.insert(QStringLiteral("captureDelaySeconds"), captureDelaySeconds);
     object.insert(QStringLiteral("theme"), theme);
+    object.insert(QStringLiteral("language"), language);
     object.insert(QStringLiteral("showSelectionDimensions"), showSelectionDimensions);
     object.insert(QStringLiteral("askWhereToSave"), askWhereToSave);
     object.insert(QStringLiteral("annotationColor"), annotationColor.name(QColor::HexArgb));
@@ -40,6 +42,7 @@ QJsonObject ApplicationSettings::toJson() const
     object.insert(QStringLiteral("monitorShortcut"), monitorShortcut);
     object.insert(QStringLiteral("fullShortcut"), fullShortcut);
     object.insert(QStringLiteral("openShortcut"), openShortcut);
+    object.insert(QStringLiteral("freezeShortcut"), freezeShortcut);
     return object;
 }
 
@@ -60,6 +63,7 @@ ApplicationSettings ApplicationSettings::fromJson(const QJsonObject& object)
     settings.trayEnabled = object.value(QStringLiteral("trayEnabled")).toBool(defaults.trayEnabled);
     settings.captureDelaySeconds = object.value(QStringLiteral("captureDelaySeconds")).toInt(defaults.captureDelaySeconds);
     settings.theme = object.value(QStringLiteral("theme")).toString(defaults.theme);
+    settings.language = object.value(QStringLiteral("language")).toString(defaults.language);
     settings.showSelectionDimensions = object.value(QStringLiteral("showSelectionDimensions")).toBool(defaults.showSelectionDimensions);
     settings.askWhereToSave = object.value(QStringLiteral("askWhereToSave")).toBool(defaults.askWhereToSave);
     settings.annotationWidth = object.value(QStringLiteral("annotationWidth")).toInt(defaults.annotationWidth);
@@ -68,6 +72,7 @@ ApplicationSettings ApplicationSettings::fromJson(const QJsonObject& object)
     settings.monitorShortcut = object.value(QStringLiteral("monitorShortcut")).toString(defaults.monitorShortcut);
     settings.fullShortcut = object.value(QStringLiteral("fullShortcut")).toString(defaults.fullShortcut);
     settings.openShortcut = object.value(QStringLiteral("openShortcut")).toString(defaults.openShortcut);
+    settings.freezeShortcut = object.value(QStringLiteral("freezeShortcut")).toString(defaults.freezeShortcut);
 
     const QString colorName = object.value(QStringLiteral("annotationColor")).toString(defaults.annotationColor.name(QColor::HexArgb));
     const QColor color(colorName);
@@ -106,6 +111,10 @@ void ApplicationSettings::validate()
     if (theme != QStringLiteral("dark") && theme != QStringLiteral("light") && theme != QStringLiteral("system")) {
         theme = QStringLiteral("dark");
     }
+    language = language.trimmed();
+    if (language != QStringLiteral("pt_BR") && language != QStringLiteral("en_US")) {
+        language = QStringLiteral("pt_BR");
+    }
     if (!annotationColor.isValid()) {
         annotationColor = QColor(QStringLiteral("#ff3b30"));
     }
@@ -115,6 +124,7 @@ void ApplicationSettings::validate()
     monitorShortcut = monitorShortcut.trimmed();
     fullShortcut = fullShortcut.trimmed();
     openShortcut = openShortcut.trimmed();
+    freezeShortcut = freezeShortcut.trimmed();
 }
 
 SettingsRepository::SettingsRepository(QString configurationDirectory)
@@ -151,7 +161,7 @@ ApplicationSettings SettingsRepository::load(QString* errorMessage) const
     }
     if (!file.open(QIODevice::ReadOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível ler %1: %2").arg(path, file.errorString());
+            *errorMessage = I18n::text("msg.cannotReadFile").arg(path, file.errorString());
         }
         return ApplicationSettings::createDefault();
     }
@@ -160,7 +170,7 @@ ApplicationSettings SettingsRepository::load(QString* errorMessage) const
     const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Configuração inválida em %1: %2").arg(path, parseError.errorString());
+            *errorMessage = I18n::text("msg.configInvalidAt").arg(path, parseError.errorString());
         }
         return ApplicationSettings::createDefault();
     }
@@ -174,7 +184,7 @@ bool SettingsRepository::save(const ApplicationSettings& settings, QString* erro
     QSaveFile file(configurationFilePath());
     if (!file.open(QIODevice::WriteOnly)) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível gravar %1: %2").arg(file.fileName(), file.errorString());
+            *errorMessage = I18n::text("msg.cannotWriteFile").arg(file.fileName(), file.errorString());
         }
         return false;
     }
@@ -182,14 +192,14 @@ bool SettingsRepository::save(const ApplicationSettings& settings, QString* erro
     const QByteArray payload = QJsonDocument(settings.toJson()).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível gravar %1: %2").arg(file.fileName(), file.errorString());
+            *errorMessage = I18n::text("msg.cannotWriteFile").arg(file.fileName(), file.errorString());
         }
         file.cancelWriting();
         return false;
     }
     if (!file.commit()) {
         if (errorMessage != nullptr) {
-            *errorMessage = QStringLiteral("Não foi possível concluir %1: %2").arg(file.fileName(), file.errorString());
+            *errorMessage = I18n::text("msg.cannotComplete").arg(file.fileName(), file.errorString());
         }
         return false;
     }

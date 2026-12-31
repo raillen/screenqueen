@@ -1,4 +1,6 @@
 #include "gui/SettingsPanel.h"
+#include "gui/ColorPickerPopover.h"
+#include "core/I18n.h"
 
 #include "core/DesktopIntegration.h"
 #include "core/FileNaming.h"
@@ -6,7 +8,6 @@
 #include "core/ShortcutInstaller.h"
 
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -23,6 +24,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QToolButton>
@@ -173,7 +175,7 @@ QWidget* SettingsPanel::createGeneralPage()
     QWidget* scroll = makeScrollPage(QStringLiteral("generalScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Preferências Gerais"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.generalPreferences"), content));
 
     m_themeControl = new ThemeSegmentControl(content);
     m_themeControl->setObjectName(QStringLiteral("themeSegmentControl"));
@@ -182,27 +184,42 @@ QWidget* SettingsPanel::createGeneralPage()
             emit themePreviewChanged(theme);
         }
     });
-    layout->addWidget(makeSettingRow(QStringLiteral("Tema"), m_themeControl, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.theme"), m_themeControl, content));
+
+    m_languageCombo = new SettingsComboBox(content);
+    m_languageCombo->setObjectName(QStringLiteral("languageCombo"));
+    m_languageCombo->setMinimumWidth(180);
+    m_languageCombo->addItem(QStringLiteral("Português (Brasil)"), QStringLiteral("pt_BR"));
+    m_languageCombo->addItem(QStringLiteral("English (US)"), QStringLiteral("en_US"));
+    m_languageCombo->setAccessibleName(I18n::text("settings.language"));
+    connect(m_languageCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) {
+        if (m_suppressFieldSignals || m_languageCombo->currentData().toString().isEmpty()) {
+            return;
+        }
+        I18n::setLanguage(m_languageCombo->currentData().toString());
+        emit languageChanged(m_languageCombo->currentData().toString());
+    });
+    layout->addWidget(makeSettingRow(I18n::text("settings.language"), m_languageCombo, content));
 
     auto* startToggle = new ToggleSwitch(content);
     startToggle->setObjectName(QStringLiteral("startAutomaticallyCheck"));
     m_startAutomaticallyCheck = startToggle;
     m_toggleSwitches.append(startToggle);
-    layout->addWidget(makeSettingRow(QStringLiteral("Iniciar com o sistema"), startToggle, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.autostart"), startToggle, content));
 
     auto* notificationsToggle = new ToggleSwitch(content);
     m_notificationsCheck = notificationsToggle;
     m_toggleSwitches.append(notificationsToggle);
-    layout->addWidget(makeSettingRow(QStringLiteral("Mostrar notificações após capturar"), notificationsToggle, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.notifications"), notificationsToggle, content));
 
     auto* trayToggle = new ToggleSwitch(content);
     m_trayCheck = trayToggle;
     m_toggleSwitches.append(trayToggle);
     layout->addWidget(makeSettingRow(
-        QStringLiteral("Mostrar ícone na bandeja (se disponível)"), trayToggle, content,
-        QStringLiteral("Sem StatusNotifierItem (niri puro ou COSMIC), abre a janela de controle.")));
+        I18n::text("settings.trayIcon"), trayToggle, content,
+        I18n::text("settings.trayHint")));
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Sistema"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.themeSystem"), content));
     m_systemDefaultStatusLabel = new QLabel(content);
     m_systemDefaultStatusLabel->setObjectName(QStringLiteral("systemDefaultStatusLabel"));
     m_systemDefaultStatusLabel->setTextFormat(Qt::PlainText);
@@ -213,11 +230,11 @@ QWidget* SettingsPanel::createGeneralPage()
     auto* defaultButtonsLayout = new QHBoxLayout(defaultButtons);
     defaultButtonsLayout->setContentsMargins(0, 8, 0, 4);
     defaultButtonsLayout->setSpacing(8);
-    m_enableSystemDefaultButton = new QPushButton(QStringLiteral("Definir como padrão do sistema"), defaultButtons);
+    m_enableSystemDefaultButton = new QPushButton(I18n::text("settings.setSystemDefault"), defaultButtons);
     m_enableSystemDefaultButton->setObjectName(QStringLiteral("enableSystemDefaultButton"));
     m_enableSystemDefaultButton->setProperty("buttonRole", QStringLiteral("secondary"));
     m_enableSystemDefaultButton->setCursor(Qt::PointingHandCursor);
-    m_restoreSystemDefaultButton = new QPushButton(QStringLiteral("Restaurar captura nativa"), defaultButtons);
+    m_restoreSystemDefaultButton = new QPushButton(I18n::text("settings.restoreNativeCapture"), defaultButtons);
     m_restoreSystemDefaultButton->setObjectName(QStringLiteral("restoreSystemDefaultButton"));
     m_restoreSystemDefaultButton->setProperty("buttonRole", QStringLiteral("secondary"));
     m_restoreSystemDefaultButton->setCursor(Qt::PointingHandCursor);
@@ -238,28 +255,28 @@ QWidget* SettingsPanel::createCapturePage()
     QWidget* scroll = makeScrollPage(QStringLiteral("captureSettingsScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Comportamento da Captura"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.captureBehavior"), content));
 
     auto* cursorToggle = new ToggleSwitch(content);
     m_includeCursorCheck = cursorToggle;
     m_toggleSwitches.append(cursorToggle);
-    layout->addWidget(makeSettingRow(QStringLiteral("Incluir o cursor do mouse na captura"), cursorToggle, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.includeCursor"), cursorToggle, content));
 
     auto* timerControl = new QWidget(content);
     auto* timerLayout = new QHBoxLayout(timerControl);
     timerLayout->setContentsMargins(0, 0, 0, 0);
     timerLayout->setSpacing(6);
     m_timerCombo = new SettingsComboBox(timerControl);
-    m_timerCombo->setAccessibleName(QStringLiteral("Temporizador"));
+    m_timerCombo->setAccessibleName(I18n::text("settings.timer"));
     m_timerCombo->setMinimumWidth(116);
-    m_timerCombo->addItem(QStringLiteral("Sem atraso"), 0);
+    m_timerCombo->addItem(I18n::text("capture.noDelay"), 0);
     m_timerCombo->addItem(QStringLiteral("3s"), 3);
     m_timerCombo->addItem(QStringLiteral("5s"), 5);
     m_timerCombo->addItem(QStringLiteral("10s"), 10);
-    m_timerCombo->addItem(QStringLiteral("Personalizado"), -1);
+    m_timerCombo->addItem(I18n::text("settings.customTimer"), -1);
     m_captureDelaySpin = new QSpinBox(timerControl);
     m_captureDelaySpin->setObjectName(QStringLiteral("captureDelaySpin"));
-    m_captureDelaySpin->setAccessibleName(QStringLiteral("Atraso em segundos"));
+    m_captureDelaySpin->setAccessibleName(I18n::text("settings.delayAccessible"));
     m_captureDelaySpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     m_captureDelaySpin->setAlignment(Qt::AlignCenter);
     m_captureDelaySpin->setRange(0, 60);
@@ -283,28 +300,28 @@ QWidget* SettingsPanel::createCapturePage()
             syncTimerControlsFromSpin(value);
         }
     });
-    layout->addWidget(makeSettingRow(QStringLiteral("Temporizador"), timerControl, content,
+    layout->addWidget(makeSettingRow(I18n::text("settings.timer"), timerControl, content,
                                      QString(), false, m_timerCombo));
 
     auto* copyToggle = new ToggleSwitch(content);
     m_copyAfterCaptureCheck = copyToggle;
     m_toggleSwitches.append(copyToggle);
     layout->addWidget(makeSettingRow(
-        QStringLiteral("Copiar automaticamente para a área de transferência"), copyToggle, content));
+        I18n::text("settings.copyAuto"), copyToggle, content));
 
     auto* dimensionsToggle = new ToggleSwitch(content);
     dimensionsToggle->setObjectName(QStringLiteral("showDimensionsCheck"));
     m_showDimensionsCheck = dimensionsToggle;
     m_toggleSwitches.append(dimensionsToggle);
     layout->addWidget(makeSettingRow(
-        QStringLiteral("Exibir dimensões da seleção (ex: 1920 × 1080 px)"), dimensionsToggle, content));
+        I18n::text("settings.showDimensions"), dimensionsToggle, content));
 
     auto* editorToggle = new ToggleSwitch(content);
     editorToggle->setObjectName(QStringLiteral("openEditorCheck"));
     m_openEditorCheck = editorToggle;
     m_toggleSwitches.append(editorToggle);
     layout->addWidget(makeSettingRow(
-        QStringLiteral("Abrir anotações e barra flutuante após capturar"), editorToggle, content));
+        I18n::text("settings.openEditorAfter"), editorToggle, content));
 
     layout->addStretch(1);
     return scroll;
@@ -316,7 +333,7 @@ QWidget* SettingsPanel::createStoragePage()
     QWidget* scroll = makeScrollPage(QStringLiteral("storageScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Arquivo e localização"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.fileAndLocation"), content));
 
     auto* folderPill = new QWidget(content);
     folderPill->setObjectName(QStringLiteral("folderPickerPill"));
@@ -332,41 +349,41 @@ QWidget* SettingsPanel::createStoragePage()
     m_folderIconWidget = folderIcon;
     m_saveDirectoryEdit = new QLineEdit(folderPill);
     m_saveDirectoryEdit->setObjectName(QStringLiteral("settingsSaveDirectoryEdit"));
-    m_saveDirectoryEdit->setAccessibleName(QStringLiteral("Pasta padrão"));
+    m_saveDirectoryEdit->setAccessibleName(I18n::text("capture.defaultFolder"));
     m_saveDirectoryEdit->setMinimumWidth(0);
-    auto* browseButton = new QPushButton(QStringLiteral("Alterar…"), folderPill);
+    auto* browseButton = new QPushButton(I18n::text("common.change"), folderPill);
     browseButton->setObjectName(QStringLiteral("folderChangeButton"));
-    browseButton->setAccessibleName(QStringLiteral("Alterar pasta padrão"));
+    browseButton->setAccessibleName(I18n::text("settings.changeDefaultFolder"));
     browseButton->setCursor(Qt::PointingHandCursor);
     folderLayout->addWidget(folderIcon);
     folderLayout->addWidget(m_saveDirectoryEdit, 1);
     folderLayout->addWidget(browseButton);
     connect(browseButton, &QPushButton::clicked, this, &SettingsPanel::browseSaveDirectory);
-    layout->addWidget(makeSettingRow(QStringLiteral("Pasta padrão"), folderPill, content,
+    layout->addWidget(makeSettingRow(I18n::text("capture.defaultFolder"), folderPill, content,
                                      QString(), true, m_saveDirectoryEdit));
 
     m_imageFormatCombo = new SettingsComboBox(content);
     m_imageFormatCombo->setObjectName(QStringLiteral("imageFormatCombo"));
     m_imageFormatCombo->setMinimumWidth(196);
-    m_imageFormatCombo->addItem(QStringLiteral("PNG (Recomendado)"), QStringLiteral("png"));
+    m_imageFormatCombo->addItem(I18n::text("settings.pngRecommended"), QStringLiteral("png"));
     m_imageFormatCombo->addItem(QStringLiteral("JPEG"), QStringLiteral("jpeg"));
     m_imageFormatCombo->addItem(QStringLiteral("WebP"), QStringLiteral("webp"));
-    layout->addWidget(makeSettingRow(QStringLiteral("Formato de arquivo"), m_imageFormatCombo, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.fileFormat"), m_imageFormatCombo, content));
 
     auto* qualityControl = new QWidget(content);
     auto* qualityLayout = new QHBoxLayout(qualityControl);
     qualityLayout->setContentsMargins(0, 0, 0, 0);
     qualityLayout->setSpacing(6);
     m_qualityCombo = new SettingsComboBox(qualityControl);
-    m_qualityCombo->setAccessibleName(QStringLiteral("Qualidade"));
+    m_qualityCombo->setAccessibleName(I18n::text("settings.quality"));
     m_qualityCombo->setMinimumWidth(122);
-    m_qualityCombo->addItem(QStringLiteral("Alta (100%)"), 100);
-    m_qualityCombo->addItem(QStringLiteral("Ótima (92%)"), 92);
-    m_qualityCombo->addItem(QStringLiteral("Média (80%)"), 80);
-    m_qualityCombo->addItem(QStringLiteral("Compacta (65%)"), 65);
-    m_qualityCombo->addItem(QStringLiteral("Personalizada"), -1);
+    m_qualityCombo->addItem(I18n::text("settings.qualityHigh"), 100);
+    m_qualityCombo->addItem(I18n::text("settings.qualityGreat"), 92);
+    m_qualityCombo->addItem(I18n::text("settings.qualityMedium"), 80);
+    m_qualityCombo->addItem(I18n::text("settings.qualityCompact"), 65);
+    m_qualityCombo->addItem(I18n::text("settings.qualityCustom"), -1);
     m_qualitySpin = new QSpinBox(qualityControl);
-    m_qualitySpin->setAccessibleName(QStringLiteral("Qualidade personalizada (%)"));
+    m_qualitySpin->setAccessibleName(I18n::text("settings.qualitySpinAccessible"));
     m_qualitySpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     m_qualitySpin->setAlignment(Qt::AlignCenter);
     m_qualitySpin->setRange(1, 100);
@@ -396,7 +413,7 @@ QWidget* SettingsPanel::createStoragePage()
         m_qualitySpin->setEnabled(!isPng);
         updatePreview();
     });
-    layout->addWidget(makeSettingRow(QStringLiteral("Qualidade"), qualityControl, content,
+    layout->addWidget(makeSettingRow(I18n::text("settings.quality"), qualityControl, content,
                                      QString(), false, m_qualityCombo));
 
     auto* askSaveToggle = new ToggleSwitch(content);
@@ -404,14 +421,14 @@ QWidget* SettingsPanel::createStoragePage()
     m_askWhereToSaveCheck = askSaveToggle;
     m_toggleSwitches.append(askSaveToggle);
     layout->addWidget(makeSettingRow(
-        QStringLiteral("Perguntar onde salvar a cada captura"), askSaveToggle, content));
+        I18n::text("settings.askWhereToSave"), askSaveToggle, content));
 
     m_fileNamePatternEdit = new QLineEdit(content);
     m_fileNamePatternEdit->setObjectName(QStringLiteral("fileNamePatternEdit"));
     m_fileNamePatternEdit->setMinimumWidth(260);
     m_fileNamePatternEdit->setToolTip(
-        QStringLiteral("Padrão com data/hora strftime (ex.: ScreenQueen %Y-%m-%d %H-%M-%S)."));
-    layout->addWidget(makeSettingRow(QStringLiteral("Padrão de nome"), m_fileNamePatternEdit, content));
+        I18n::text("settings.fileNamePatternTip"));
+    layout->addWidget(makeSettingRow(I18n::text("settings.fileNamePattern"), m_fileNamePatternEdit, content));
 
     m_previewLabel = new QLabel(content);
     m_previewLabel->setObjectName(QStringLiteral("mutedNote"));
@@ -442,7 +459,7 @@ QWidget* SettingsPanel::createShortcutsPage()
     QWidget* scroll = makeScrollPage(QStringLiteral("shortcutsScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Atalhos globais do niri"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.niriShortcuts"), content));
 
     auto makeShortcutRow = [this, content](const QString& label, const QString& placeholder,
                                            QLineEdit** outEdit,
@@ -480,20 +497,21 @@ QWidget* SettingsPanel::createShortcutsPage()
         return row;
     };
 
-    layout->addWidget(makeShortcutRow(QStringLiteral("Capturar região"), QStringLiteral("Ctrl+Shift+1"),
+    layout->addWidget(makeShortcutRow(I18n::text("capture.region"), QStringLiteral("Ctrl+Shift+1"),
                                       &m_regionShortcutEdit, QStringLiteral("regionShortcutEdit")));
-    layout->addWidget(makeShortcutRow(QStringLiteral("Capturar janela"), QStringLiteral("Ctrl+Shift+W"),
+    layout->addWidget(makeShortcutRow(I18n::text("capture.window"), QStringLiteral("Ctrl+Shift+W"),
                                       &m_windowShortcutEdit, QStringLiteral("windowShortcutEdit")));
-    layout->addWidget(makeShortcutRow(QStringLiteral("Capturar monitor"), QStringLiteral("Ctrl+Shift+3"),
+    layout->addWidget(makeShortcutRow(I18n::text("capture.monitor"), QStringLiteral("Ctrl+Shift+3"),
                                       &m_monitorShortcutEdit, QStringLiteral("monitorShortcutEdit")));
-    layout->addWidget(makeShortcutRow(QStringLiteral("Capturar todas as telas"), QStringLiteral("Ctrl+Shift+4"),
+    layout->addWidget(makeShortcutRow(I18n::text("capture.allScreens"), QStringLiteral("Ctrl+Shift+4"),
                                       &m_fullShortcutEdit, QStringLiteral("fullShortcutEdit")));
-    layout->addWidget(makeShortcutRow(QStringLiteral("Abrir o ScreenQueen"), QStringLiteral("Ctrl+Shift+0"),
+    layout->addWidget(makeShortcutRow(I18n::text("settings.openAppAction"), QStringLiteral("Ctrl+Shift+0"),
                                       &m_openShortcutEdit, QStringLiteral("openShortcutEdit")));
+    layout->addWidget(makeShortcutRow(I18n::text("capture.freezeMode"), QStringLiteral("F9"),
+                                      &m_freezeShortcutEdit, QStringLiteral("freezeShortcutEdit")));
 
     auto* note = new QLabel(
-        QStringLiteral("Sintaxe do niri: teclas separadas por + (Mod, Ctrl, Shift, Alt, Print, F1…). "
-                       "Deixe vazio para desativar o atalho. A instalação cria backup do config.kdl e recarrega o niri."),
+        I18n::text("settings.shortcutSyntaxHint"),
         content);
     note->setObjectName(QStringLiteral("mutedNote"));
     note->setWordWrap(true);
@@ -503,10 +521,10 @@ QWidget* SettingsPanel::createShortcutsPage()
     auto* buttonsLayout = new QHBoxLayout(buttonsRow);
     buttonsLayout->setContentsMargins(0, 10, 0, 6);
     buttonsLayout->setSpacing(8);
-    auto* installButton = new QPushButton(QStringLiteral("Instalar no niri"), buttonsRow);
+    auto* installButton = new QPushButton(I18n::text("settings.installNiri"), buttonsRow);
     installButton->setObjectName(QStringLiteral("secondaryActionButton"));
     installButton->setCursor(Qt::PointingHandCursor);
-    auto* removeButton = new QPushButton(QStringLiteral("Remover do niri"), buttonsRow);
+    auto* removeButton = new QPushButton(I18n::text("settings.removeNiri"), buttonsRow);
     removeButton->setObjectName(QStringLiteral("secondaryActionButton"));
     removeButton->setCursor(Qt::PointingHandCursor);
     buttonsLayout->addWidget(installButton);
@@ -522,11 +540,9 @@ QWidget* SettingsPanel::createShortcutsPage()
     m_shortcutStatusLabel->setWordWrap(true);
     layout->addWidget(m_shortcutStatusLabel);
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Atalhos internos (seleção ao vivo e editor)"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.internalShortcutsHeading"), content));
     auto* internalHint = new QLabel(
-        QStringLiteral("Geral: Ctrl+S salvar · Ctrl+Shift+S salvar como · Ctrl+C copiar · "
-                       "Ctrl+Z desfazer · Ctrl+Shift+Z / Ctrl+Y refazer.\n"
-                       "Seleção ao vivo: Enter capturar · Esc cancelar."),
+        I18n::text("settings.internalShortcutsHint"),
         content);
     internalHint->setObjectName(QStringLiteral("mutedNote"));
     internalHint->setWordWrap(true);
@@ -542,7 +558,7 @@ QWidget* SettingsPanel::createAnnotationsPage()
     QWidget* scroll = makeScrollPage(QStringLiteral("annotationsScrollArea"), &content);
     auto* layout = qobject_cast<QVBoxLayout*>(content->layout());
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Aparência padrão"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.defaultAppearance"), content));
 
     auto* colorRow = new QWidget(content);
     auto* colorLayout = new QHBoxLayout(colorRow);
@@ -553,18 +569,35 @@ QWidget* SettingsPanel::createAnnotationsPage()
     m_colorButton = new QToolButton(colorRow);
     m_colorButton->setAutoRaise(true);
     m_colorButton->setCursor(Qt::PointingHandCursor);
-    m_colorButton->setToolTip(QStringLiteral("Escolher cor inicial"));
+    m_colorButton->setToolTip(I18n::text("settings.chooseInitialColor"));
     colorLayout->addWidget(m_colorHexLabel);
     colorLayout->addWidget(m_colorButton);
-    connect(m_colorButton, &QToolButton::clicked, this, [this]() {
-        const QColor selected = QColorDialog::getColor(
-            m_draftColor, m_dialogParent, QStringLiteral("Cor das anotações"), QColorDialog::ShowAlphaChannel);
-        if (selected.isValid()) {
-            m_draftColor = selected;
-            updateColorButton();
-        }
+    auto* picker = new ColorPickerPopover(m_dialogParent);
+    connect(picker, &ColorPickerPopover::colorChanged, this, [this](const QColor& selected) {
+        if (!selected.isValid()) return;
+        m_draftColor = selected;
+        updateColorButton();
     });
-    layout->addWidget(makeSettingRow(QStringLiteral("Cor inicial"), colorRow, content));
+    connect(picker, &ColorPickerPopover::closeRequested, this, [picker]() { picker->hide(); });
+    connect(m_colorButton, &QToolButton::clicked, this, [this, picker]() {
+        if (picker->isVisible()) {
+            picker->hide();
+            return;
+        }
+        picker->setColor(m_draftColor);
+        picker->adjustSize();
+        QRect avail = m_dialogParent->screen() != nullptr ? m_dialogParent->screen()->availableGeometry() : m_colorButton->screen()->availableGeometry();
+        QPoint globalPos = m_colorButton->mapToGlobal(QPoint(0, m_colorButton->height() + 6));
+        int x = globalPos.x();
+        if (x + picker->width() > avail.right() - 8) x = avail.right() - picker->width() - 8;
+        x = std::max(x, avail.left() + 8);
+        int y = globalPos.y();
+        if (y + picker->height() > avail.bottom() - 8) y = m_colorButton->mapToGlobal(QPoint(0, -picker->height() - 8)).y();
+        picker->move(x, std::max(y, avail.top() + 8));
+        picker->show();
+        picker->raise();
+    });
+    layout->addWidget(makeSettingRow(I18n::text("settings.initialColor"), colorRow, content));
 
     m_annotationWidthSpin = new QSpinBox(content);
     m_annotationWidthSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
@@ -572,9 +605,9 @@ QWidget* SettingsPanel::createAnnotationsPage()
     m_annotationWidthSpin->setRange(1, 40);
     m_annotationWidthSpin->setSuffix(QStringLiteral(" px"));
     m_annotationWidthSpin->setFixedWidth(72);
-    layout->addWidget(makeSettingRow(QStringLiteral("Espessura inicial"), m_annotationWidthSpin, content));
+    layout->addWidget(makeSettingRow(I18n::text("settings.initialStroke"), m_annotationWidthSpin, content));
 
-    layout->addWidget(makeSectionHeading(QStringLiteral("Atalhos das ferramentas (seleção ao vivo e editor)"), content));
+    layout->addWidget(makeSectionHeading(I18n::text("settings.toolShortcutsHeading"), content));
     auto* gridCard = new QWidget(content);
     gridCard->setObjectName(QStringLiteral("infoCard"));
     gridCard->setAttribute(Qt::WA_StyledBackground, true);
@@ -586,18 +619,18 @@ QWidget* SettingsPanel::createAnnotationsPage()
     grid->setColumnStretch(2, 1);
 
     const QVector<QPair<QString, QString>> tools = {
-        {QStringLiteral("Selecionar / Mover (seleção ao vivo)"), QStringLiteral("V")},
-        {QStringLiteral("Caneta"), QStringLiteral("P")},
-        {QStringLiteral("Marca-texto"), QStringLiteral("H")},
-        {QStringLiteral("Seta"), QStringLiteral("A")},
-        {QStringLiteral("Linha"), QStringLiteral("L")},
-        {QStringLiteral("Retângulo"), QStringLiteral("R")},
-        {QStringLiteral("Elipse"), QStringLiteral("E")},
-        {QStringLiteral("Texto"), QStringLiteral("T")},
-        {QStringLiteral("Marcador numerado"), QStringLiteral("M")},
-        {QStringLiteral("Pixelação (borrão visual)"), QStringLiteral("X")},
-        {QStringLiteral("Desfoque (borrão visual)"), QStringLiteral("B")},
-        {QStringLiteral("Redefinir área / Recortar"), QStringLiteral("C")},
+        {I18n::text("tool.name.selectMove"), QStringLiteral("V")},
+        {I18n::text("tool.name.pen"), QStringLiteral("P")},
+        {I18n::text("tool.name.highlighter"), QStringLiteral("H")},
+        {I18n::text("tool.name.arrow"), QStringLiteral("A")},
+        {I18n::text("tool.name.line"), QStringLiteral("L")},
+        {I18n::text("tool.name.rectangle"), QStringLiteral("R")},
+        {I18n::text("tool.name.ellipse"), QStringLiteral("E")},
+        {I18n::text("tool.name.text"), QStringLiteral("T")},
+        {I18n::text("tool.name.markerNumbered"), QStringLiteral("M")},
+        {I18n::text("tool.pixelateVisual"), QStringLiteral("X")},
+        {I18n::text("tool.blurVisual"), QStringLiteral("B")},
+        {I18n::text("tool.name.resetArea"), QStringLiteral("C")},
     };
     for (int index = 0; index < tools.size(); ++index) {
         const int column = (index >= 6) ? 2 : 0;
@@ -678,6 +711,10 @@ void SettingsPanel::loadFieldsFrom(const ApplicationSettings& source)
     m_qualitySpin->setEnabled(!isPng);
 
     m_themeControl->setCurrentTheme(source.theme);
+    if (m_languageCombo != nullptr) {
+        const int langIndex = m_languageCombo->findData(source.language);
+        m_languageCombo->setCurrentIndex(langIndex >= 0 ? langIndex : 0);
+    }
     m_includeCursorCheck->setChecked(source.includeCursor);
     m_copyAfterCaptureCheck->setChecked(source.copyAfterCapture);
     m_openEditorCheck->setChecked(source.openEditorAfterCapture);
@@ -692,6 +729,7 @@ void SettingsPanel::loadFieldsFrom(const ApplicationSettings& source)
     m_monitorShortcutEdit->setText(source.monitorShortcut);
     m_fullShortcutEdit->setText(source.fullShortcut);
     m_openShortcutEdit->setText(source.openShortcut);
+    if (m_freezeShortcutEdit != nullptr) m_freezeShortcutEdit->setText(source.freezeShortcut);
     m_suppressFieldSignals = false;
     updateColorButton();
     updatePreview();
@@ -736,9 +774,7 @@ void SettingsPanel::checkShortcutWarning()
         if (NiriConfiguration::hasShortcutBlock(configurationText)
             && !NiriConfiguration::isShortcutBlockInsideBinds(configurationText)) {
             m_shortcutWarningActive = true;
-            m_shortcutWarningMessage = QStringLiteral(
-                "⚠ Os atalhos instalados estão fora da seção binds { } do niri. "
-                "Clique em “Instalar no niri” para corrigi-los.");
+            m_shortcutWarningMessage = I18n::text("settings.shortcutBlockOutsideBinds");
         }
     }
     setShortcutStatus(m_shortcutWarningMessage, m_shortcutWarningActive);
@@ -749,7 +785,7 @@ void SettingsPanel::resetToDefaults()
     const ApplicationSettings defaults = ApplicationSettings::createDefault();
     loadFieldsFrom(defaults);
     emit themePreviewChanged(defaults.theme);
-    emit statusMessageChanged(QStringLiteral("Padrões carregados no formulário. Clique em Salvar ou Aplicar para gravar."));
+    emit statusMessageChanged(I18n::text("settings.resetLoaded"));
 }
 
 void SettingsPanel::revertDrafts(const ApplicationSettings& committed)
@@ -765,7 +801,7 @@ bool SettingsPanel::saveChanges()
     QString error;
     if (!collectSettings(&updated, &error)) {
         SettingsTheme::showPlainMessage(m_dialogParent, QMessageBox::Warning,
-                                        QStringLiteral("Configurações inválidas"), error);
+                                        I18n::text("settings.invalidTitle"), error);
         return false;
     }
     QString autostartError;
@@ -777,8 +813,8 @@ bool SettingsPanel::saveChanges()
     emit themePreviewChanged(m_settings.theme);
     emit settingsApplied(m_settings);
     emit statusMessageChanged(autostartError.isEmpty()
-                                  ? QStringLiteral("Configurações salvas.")
-                                  : QStringLiteral("Salvo com aviso no autostart."));
+                                  ? I18n::text("settings.savedOk")
+                                  : I18n::text("settings.savedAutostartWarning"));
     return true;
 }
 
@@ -815,7 +851,7 @@ void SettingsPanel::updatePreview()
     const QDateTime now = QDateTime::currentDateTime();
     const QString base = FileNaming::formatTimestampedName(m_fileNamePatternEdit->text(), now);
     const QString extension = FileNaming::extensionForFormat(m_imageFormatCombo->currentData().toString());
-    const QString fullPreview = QStringLiteral("Prévia: %1/%2.%3")
+    const QString fullPreview = I18n::text("settings.previewPrefix")
                                     .arg(ApplicationSettings::resolveSaveDirectory(m_saveDirectoryEdit->text()),
                                          base, extension);
     m_previewLabel->setText(fullPreview);
@@ -845,7 +881,7 @@ void SettingsPanel::browseSaveDirectory()
 {
     const QString initial = ApplicationSettings::resolveSaveDirectory(m_saveDirectoryEdit->text());
     const QString directory = QFileDialog::getExistingDirectory(
-        m_dialogParent, QStringLiteral("Pasta para salvar capturas"), initial);
+        m_dialogParent, I18n::text("settings.browseFolderTitle"), initial);
     if (!directory.isEmpty()) {
         m_saveDirectoryEdit->setText(directory);
         m_saveDirectoryEdit->setCursorPosition(0);
@@ -860,6 +896,7 @@ void SettingsPanel::installShortcuts()
     bindings.monitor = m_monitorShortcutEdit->text().trimmed();
     bindings.full = m_fullShortcutEdit->text().trimmed();
     bindings.open = m_openShortcutEdit->text().trimmed();
+    if (m_freezeShortcutEdit != nullptr) bindings.freeze = m_freezeShortcutEdit->text().trimmed();
 
     const ShortcutInstallResult result = ShortcutInstaller::install(
         bindings, QCoreApplication::applicationFilePath());
@@ -867,15 +904,15 @@ void SettingsPanel::installShortcuts()
     setShortcutStatus(result.message, !result.success);
     SettingsTheme::showPlainMessage(
         m_dialogParent, result.success ? QMessageBox::Information : QMessageBox::Warning,
-        result.success ? QStringLiteral("Atalhos instalados") : QStringLiteral("Atalhos do niri"),
+        result.success ? I18n::text("settings.shortcutsInstalled") : I18n::text("settings.niriShortcutsDialog"),
         result.message);
 }
 
 void SettingsPanel::removeShortcuts()
 {
     const QMessageBox::StandardButton answer = SettingsTheme::showPlainMessage(
-        m_dialogParent, QMessageBox::Question, QStringLiteral("Remover atalhos"),
-        QStringLiteral("Remover o bloco de atalhos do ScreenQueen do config.kdl do niri? (Será criado um backup.)"),
+        m_dialogParent, QMessageBox::Question, I18n::text("settings.removeShortcutsTitle"),
+        I18n::text("settings.removeShortcutsConfirm"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) {
         return;
@@ -886,7 +923,7 @@ void SettingsPanel::removeShortcuts()
     setShortcutStatus(result.message, !result.success);
     SettingsTheme::showPlainMessage(
         m_dialogParent, result.success ? QMessageBox::Information : QMessageBox::Warning,
-        result.success ? QStringLiteral("Atalhos removidos") : QStringLiteral("Atalhos do niri"),
+        result.success ? I18n::text("settings.shortcutsRemoved") : I18n::text("settings.niriShortcutsDialog"),
         result.message);
 }
 
@@ -899,17 +936,15 @@ void SettingsPanel::updateSystemDefaultStatus()
     const bool active = ShortcutInstaller::isSystemDefaultInstalled(QString(), &error);
     if (!error.isEmpty()) {
         m_systemDefaultStatusLabel->setText(
-            QStringLiteral("Estado: não foi possível ler o config.kdl do niri (%1)").arg(error));
+            I18n::text("settings.defaultReadError").arg(error));
         m_enableSystemDefaultButton->setEnabled(false);
         m_restoreSystemDefaultButton->setEnabled(false);
         return;
     }
     if (active) {
-        m_systemDefaultStatusLabel->setText(QStringLiteral(
-            "Estado: ativo. Print captura a região, Ctrl+Print captura a tela focada e Alt+Print captura a janela."));
+        m_systemDefaultStatusLabel->setText(I18n::text("settings.defaultActive"));
     } else {
-        m_systemDefaultStatusLabel->setText(QStringLiteral(
-            "Estado: não definido. O niri continua usando a captura nativa nos atalhos Print."));
+        m_systemDefaultStatusLabel->setText(I18n::text("settings.defaultInactive"));
     }
     m_enableSystemDefaultButton->setEnabled(!active);
     m_restoreSystemDefaultButton->setEnabled(active);
@@ -918,9 +953,8 @@ void SettingsPanel::updateSystemDefaultStatus()
 void SettingsPanel::enableSystemDefault()
 {
     const QMessageBox::StandardButton answer = SettingsTheme::showPlainMessage(
-        m_dialogParent, QMessageBox::Question, QStringLiteral("Padrão do sistema"),
-        QStringLiteral("O ScreenQueen vai assumir Print, Ctrl+Print e Alt+Print no config.kdl do niri. "
-                       "Os binds nativos de captura serão desativados de forma reversível, com backup. Continuar?"),
+        m_dialogParent, QMessageBox::Question, I18n::text("settings.systemDefaultDialogTitle"),
+        I18n::text("settings.systemDefaultConfirm"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) {
         return;
@@ -932,14 +966,14 @@ void SettingsPanel::enableSystemDefault()
     checkShortcutWarning();
     SettingsTheme::showPlainMessage(
         m_dialogParent, result.success ? QMessageBox::Information : QMessageBox::Warning,
-        QStringLiteral("Padrão do sistema"), result.message);
+        I18n::text("settings.systemDefaultDialogTitle"), result.message);
 }
 
 void SettingsPanel::disableSystemDefault()
 {
     const QMessageBox::StandardButton answer = SettingsTheme::showPlainMessage(
-        m_dialogParent, QMessageBox::Question, QStringLiteral("Restaurar captura nativa"),
-        QStringLiteral("Remover os atalhos do ScreenQueen e restaurar os binds nativos de captura do niri no config.kdl?"),
+        m_dialogParent, QMessageBox::Question, I18n::text("settings.restoreNativeCapture"),
+        I18n::text("settings.restoreNativeConfirm"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) {
         return;
@@ -950,7 +984,7 @@ void SettingsPanel::disableSystemDefault()
     checkShortcutWarning();
     SettingsTheme::showPlainMessage(
         m_dialogParent, result.success ? QMessageBox::Information : QMessageBox::Warning,
-        result.success ? QStringLiteral("Captura nativa restaurada") : QStringLiteral("Restaurar captura nativa"),
+        result.success ? I18n::text("msg.nativeRestoredTitle") : I18n::text("settings.restoreNativeCapture"),
         result.message);
 }
 
@@ -964,6 +998,9 @@ bool SettingsPanel::collectSettings(ApplicationSettings* settings, QString* erro
     updated.imageQuality = m_qualitySpin->value();
     updated.captureDelaySeconds = m_captureDelaySpin->value();
     updated.theme = m_themeControl->currentTheme();
+    if (m_languageCombo != nullptr) {
+        updated.language = m_languageCombo->currentData().toString();
+    }
     updated.includeCursor = m_includeCursorCheck->isChecked();
     updated.copyAfterCapture = m_copyAfterCaptureCheck->isChecked();
     updated.openEditorAfterCapture = m_openEditorCheck->isChecked();
@@ -978,11 +1015,12 @@ bool SettingsPanel::collectSettings(ApplicationSettings* settings, QString* erro
     updated.monitorShortcut = m_monitorShortcutEdit->text().trimmed();
     updated.fullShortcut = m_fullShortcutEdit->text().trimmed();
     updated.openShortcut = m_openShortcutEdit->text().trimmed();
+    if (m_freezeShortcutEdit != nullptr) updated.freezeShortcut = m_freezeShortcutEdit->text().trimmed();
     updated.validate();
 
     const QStringList shortcutErrors = NiriConfiguration::validateShortcutBindings({
         updated.regionShortcut, updated.windowShortcut, updated.monitorShortcut, updated.fullShortcut,
-        updated.openShortcut});
+        updated.openShortcut, updated.freezeShortcut});
     if (!shortcutErrors.isEmpty()) {
         if (errorMessage != nullptr) {
             *errorMessage = shortcutErrors.join(QStringLiteral("\n"));
@@ -999,7 +1037,7 @@ bool SettingsPanel::persistSettings(const ApplicationSettings& updated, bool sho
     QString error;
     if (!m_repository.save(updated, &error)) {
         SettingsTheme::showPlainMessage(m_dialogParent, QMessageBox::Critical,
-                                        QStringLiteral("Salvar configurações"), error);
+                                        I18n::text("common.saveSettings"), error);
         return false;
     }
 
@@ -1010,8 +1048,8 @@ bool SettingsPanel::persistSettings(const ApplicationSettings& updated, bool sho
         }
         if (showWarnings) {
             SettingsTheme::showPlainMessage(
-                m_dialogParent, QMessageBox::Warning, QStringLiteral("Iniciar com o sistema"),
-                QStringLiteral("As configurações foram salvas, mas o autostart falhou: %1").arg(error));
+                m_dialogParent, QMessageBox::Warning, I18n::text("settings.autostart"),
+                I18n::text("settings.autostartFailedMsg").arg(error));
         }
     }
     return true;

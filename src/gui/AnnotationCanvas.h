@@ -8,6 +8,7 @@
 #include <QRectF>
 #include <QVector>
 #include <QWidget>
+#include <functional>
 
 class QKeyEvent;
 class QMouseEvent;
@@ -26,6 +27,10 @@ public:
     QImage image() const;
     QImage flattenedImage() const;
     void cropToRectangle(const QRect& rectangle);
+    void applyImageAdjustment(const std::function<QImage(const QImage&)>& transform);
+    void setPreviewImage(const QImage& image);
+    void commitPreviewImage(const QImage& finalImage);
+    void cancelPreviewImage();
 
     bool hasAnnotations() const;
     void clearAnnotations();
@@ -100,6 +105,8 @@ private:
     QVector<Annotation> m_annotations;
     QVector<CanvasState> m_undoStates;
     QVector<CanvasState> m_redoStates;
+    CanvasState m_beforePreview;
+    bool m_previewActive = false;
 
     AnnotationTool m_tool = AnnotationTool::Pen;
     QColor m_color { QStringLiteral("#ff3b30") };
