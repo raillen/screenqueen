@@ -479,7 +479,25 @@ QString buildEditorStyleSheet(const SettingsThemeColors& colors)
         "  background: %15; color: %9; border-top: 1px solid %3; font-size: 12px; padding: 2px 10px;"
         "}"
         "QStatusBar#editorStatusBar::item { border: none; }"
-        "QLabel#editorStatusLabel { color: %9; font-size: 12px; background: transparent; }")
+        "QLabel#editorStatusLabel { color: %9; font-size: 12px; background: transparent; }"
+        "QWidget#stylingSidePanel { background: %7; border-left: 1px solid %3; }"
+        "QWidget#stylingSidePanel QLabel { color: %6; background: transparent; font-size: 12px; }"
+        "QWidget#stylingSidePanel QLabel#stylePreviewHint { color: %9; font-size: 11.5px; }"
+        "QWidget#stylingSidePanel QPushButton {"
+        "  background: %14; color: %6; border: 1px solid %3; border-radius: 6px;"
+        "  padding: 6px 10px; font-size: 12px; font-weight: 500;"
+        "}"
+        "QWidget#stylingSidePanel QPushButton:hover { background: %10; border-color: %8; }"
+        "QWidget#stylingSidePanel QPushButton:pressed { background: %5; }"
+        "QWidget#stylingSidePanel QPushButton#applyAestheticButton {"
+        "  background: %11; color: %12; border-color: transparent; font-weight: 600;"
+        "}"
+        "QWidget#stylingSidePanel QPushButton#applyAestheticButton:hover { background: %13; }"
+        "QWidget#stylingSidePanel QSlider::groove:horizontal { background: %3; height: 4px; border-radius: 2px; }"
+        "QWidget#stylingSidePanel QSlider::sub-page:horizontal { background: %11; height: 4px; border-radius: 2px; }"
+        "QWidget#stylingSidePanel QSlider::handle:horizontal {"
+        "  background: %6; border: 1px solid %11; width: 12px; margin: -5px 0; border-radius: 6px;"
+        "}")
         .arg(colors.contentBackground,
              colors.titleBarBackground,
              colors.border,

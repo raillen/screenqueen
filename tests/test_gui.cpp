@@ -520,6 +520,34 @@ void GuiTests::editorAppliesLiveColorAndAestheticPreset()
     auto* applyAestheticBtn = editor.findChild<QPushButton*>(QStringLiteral("applyAestheticButton"));
     QVERIFY(exposure != nullptr && aestheticCombo != nullptr && applyAestheticBtn != nullptr);
 
+    settings.theme = QStringLiteral("dark");
+    ApplicationSettings darkSettings = settings;
+    darkSettings.theme = QStringLiteral("dark");
+    EditorWindow darkEditor(makeWhiteImage(120, 90), dir.filePath(QStringLiteral("dark.png")), darkSettings, false);
+    darkEditor.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&darkEditor));
+    QApplication::processEvents();
+    QWidget* panel = darkEditor.findChild<QWidget*>(QStringLiteral("stylingSidePanel"));
+    QVERIFY(panel != nullptr);
+    QLabel* sliderLabel = nullptr;
+    for (QLabel* label : panel->findChildren<QLabel*>()) {
+        if (label->text() == I18n::text("style.exposure")) {
+            sliderLabel = label;
+            break;
+        }
+    }
+    QVERIFY(sliderLabel != nullptr);
+    QImage labelImage = sliderLabel->grab().toImage().convertToFormat(QImage::Format_RGB32);
+    int brightest = 0;
+    for (int y = 0; y < labelImage.height(); ++y) {
+        for (int x = 0; x < labelImage.width(); ++x) {
+            const int value = qGray(labelImage.pixel(x, y));
+            brightest = qMax(brightest, value);
+        }
+    }
+    QVERIFY2(brightest > 170, qPrintable(QStringLiteral("Painel lateral com texto escuro no tema dark (max gray=%1)").arg(brightest)));
+    darkEditor.close();
+
     // Simulate slider move then debounce commit
     exposure->setValue(60);
     QTest::qWait(260);
