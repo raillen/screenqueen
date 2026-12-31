@@ -46,7 +46,11 @@ ProcessResult ProcessRunner::runInternal(const QString& program, const QStringLi
     QProcess process;
     process.setProcessChannelMode(QProcess::SeparateChannels);
     if (useNullStandardInput) {
+#if defined(Q_OS_WIN)
+        process.setStandardInputFile(QStringLiteral("NUL"));
+#else
         process.setStandardInputFile(QStringLiteral("/dev/null"));
+#endif
     }
 
     process.start(executable, arguments);

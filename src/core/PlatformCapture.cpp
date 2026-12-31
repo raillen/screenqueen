@@ -4,11 +4,13 @@
 
 #include <QCoreApplication>
 #include <QCursor>
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusVariant>
+#endif
 #include <QEventLoop>
 #include <QFile>
 #include <QGuiApplication>
@@ -46,6 +48,7 @@ constexpr const char* kPortalRequestInterface = "org.freedesktop.portal.Request"
 
 } // namespace
 
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
 class PortalResponseReceiver : public QObject {
     Q_OBJECT
 public:
@@ -65,6 +68,7 @@ public slots:
         }
     }
 };
+#endif
 
 QImage PlatformCapture::cropToRegion(const QImage& full, const QRect& fullGeometry, const QRect& region)
 {
@@ -223,16 +227,21 @@ PlatformCaptureResult PlatformCapture::grabRegion(const QRect& region)
 
 bool PlatformCapture::portalAvailable()
 {
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected() || bus.interface() == nullptr) {
         return false;
     }
     return bus.interface()->isServiceRegistered(QString::fromLatin1(kPortalService));
+#else
+    return false;
+#endif
 }
 
 PlatformCaptureResult PlatformCapture::capturePortal(bool interactive, int timeoutMs)
 {
     PlatformCaptureResult result;
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected()) {
         result.error = QStringLiteral("Portal XDG indisponível: sem sessão D-Bus.");
@@ -304,6 +313,12 @@ PlatformCaptureResult PlatformCapture::capturePortal(bool interactive, int timeo
     result.success = true;
     result.image = image;
     return result;
+#else
+    Q_UNUSED(interactive)
+    Q_UNUSED(timeoutMs)
+    result.error = QStringLiteral("Portal XDG não disponível nesta plataforma.");
+    return result;
+#endif
 }
 
 PlatformCaptureResult PlatformCapture::captureMac(bool interactive, const QRect& region, bool includeCursor)
@@ -487,4 +502,6 @@ PlatformCaptureResult PlatformCapture::captureWindowsActiveWindow(bool includeCu
     return result;
 }
 
+#if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD)
 #include "PlatformCapture.moc"
+#endif

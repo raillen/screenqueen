@@ -57,7 +57,11 @@ QString formatTimestampedName(const QString& pattern, const QDateTime& moment)
     const QDateTime localMoment = moment.toLocalTime();
     const std::time_t seconds = localMoment.toSecsSinceEpoch();
     std::tm timeInfo {};
+#if defined(Q_OS_WIN)
+    localtime_s(&timeInfo, &seconds);
+#else
     localtime_r(&seconds, &timeInfo);
+#endif
 
     const QByteArray patternBytes = pattern.toUtf8();
     std::size_t bufferSize = static_cast<std::size_t>(patternBytes.size()) * 4 + 256;
