@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -943,7 +944,8 @@ void SettingsPanel::updateSystemDefaultStatus()
         return;
     }
     QString error;
-    if (DesktopEnvironment::shortcutDesktopFor(DesktopEnvironment::detectKind()) != ShortcutDesktopKind::Niri) {
+    if (DesktopEnvironment::shortcutDesktopFor(DesktopEnvironment::detectKind()) != ShortcutDesktopKind::Niri
+        && !QFileInfo::exists(NiriConfiguration::configFilePath())) {
         m_systemDefaultStatusLabel->setText(I18n::text("settings.defaultNonNiri").arg(DesktopEnvironment::displayName(DesktopEnvironment::detectKind())));
         m_enableSystemDefaultButton->setEnabled(false);
         m_restoreSystemDefaultButton->setEnabled(false);
