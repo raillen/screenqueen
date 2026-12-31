@@ -10,6 +10,7 @@
 #include "gui/SelectionOverlay.h"
 #include "gui/TrayApplication.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -57,6 +58,7 @@ private slots:
     void colorPickerOpensInlineAboveToolbarWithoutModal();
     void editButtonEmitsAnnotatedImageForFullEditor();
     void editorAppliesLiveColorAndAestheticPreset();
+    void editorDiscardClosesDirtyWindow();
     void languageSwitchRebuildsSingleWindowInEnglish();
     void unifiedWindowHasNoDuplicatePagesOrSecondDialog();
     void trayFallsBackToControlWindow();
@@ -87,6 +89,8 @@ private slots:
 };
 
 namespace {
+int g_dialogAutoAction = QMessageBox::Cancel;
+
 class AutoCloseDialogsFilter : public QObject {
 public:
     using QObject::QObject;
@@ -95,7 +99,16 @@ protected:
     {
         if (event->type() == QEvent::Show) {
             if (auto* box = qobject_cast<QMessageBox*>(watched)) {
-                QTimer::singleShot(0, box, &QDialog::reject);
+                const int action = g_dialogAutoAction;
+                QTimer::singleShot(0, box, [box, action]() {
+                    if (action != QMessageBox::Cancel) {
+                        if (QAbstractButton* button = box->button(static_cast<QMessageBox::StandardButton>(action))) {
+                            button->click();
+                            return;
+                        }
+                    }
+                    box->reject();
+                });
             }
         }
         return QObject::eventFilter(watched, event);
@@ -2200,6 +2213,40 @@ void GuiTests::compositeRowsExposeBuddiesAndEscapeEditableTooltips()
     QVERIFY(regionButton != nullptr);
     QVERIFY(regionButton->toolTip().contains(QStringLiteral("&lt;i&gt;")));
     QVERIFY(!regionButton->toolTip().contains(QStringLiteral("<i>")));
+}
+
+void GuiTests::editorDiscardClosesDirtyWindow()
+{
+    I18n::setLanguage(QStringLiteral("en_US"));
+    const auto languageGuard = qScopeGuard([]() { I18n::setLanguage(QStringLiteral("pt_BR")); });
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    ApplicationSettings settings = ApplicationSettings::createDefault();
+    settings.saveDirectory = directory.path();
+    settings.copyAfterCapture = false;
+    settings.notificationsEnabled = false;
+
+    const QString path = directory.filePath(QStringLiteral("discard.png"));
+    EditorWindow window(makeWhiteImage(160, 120), path, settings, true);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    auto* canvas = window.findChild<AnnotationCanvas*>();
+    QVERIFY(canvas != nullptr);
+    canvas->setTool(AnnotationTool::Pen);
+    QTest::mousePress(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
+    QTest::mouseMove(canvas, QPoint(80, 60));
+    QTest::mouseRelease(canvas, Qt::LeftButton, Qt::NoModifier, QPoint(80, 60));
+
+    g_dialogAutoAction = QMessageBox::Discard;
+    const auto actionGuard = qScopeGuard([]() { g_dialogAutoAction = QMessageBox::Cancel; });
+
+    QSignalSpy destroyedSpy(&window, &QObject::destroyed);
+    window.close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QTRY_VERIFY(!window.isVisible());
+    QVERIFY(!QFileInfo::exists(path));
 }
 
 int main(int argc, char** argv)

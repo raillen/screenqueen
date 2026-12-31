@@ -1061,9 +1061,7 @@ void EditorWindow::closeEvent(QCloseEvent* event)
             return;
         }
     }
-    if (m_dirty) {
-        event->ignore();
-        return;
-    }
+    m_dirty = false;
+    updateTitle();
     event->accept();
 }
