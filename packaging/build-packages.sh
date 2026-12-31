@@ -108,7 +108,8 @@ for wl_lib in /usr/lib/x86_64-linux-gnu/libQt6WaylandClient.so.6 /usr/lib/x86_64
     fi
 done
 
-cp -f "$ROOT/resources/screenqueen.svg" "$APPDIR/screenqueen.svg"
+# Use square PNG icon for .DirIcon (appimagetool expects a valid icon file next to .desktop)
+convert -background none "$ROOT/resources/screenqueen-mark.svg" -gravity center -extent 340x340 -resize 256x256 "$APPDIR/screenqueen.png" 2>/dev/null || cp -f "$ROOT/resources/screenqueen.svg" "$APPDIR/screenqueen.svg"
 make_desktop "$APPDIR/screenqueen.desktop" "screenqueen window"
 
 cat > "$APPDIR/AppRun" <<'EOF'
@@ -213,17 +214,30 @@ export QT_PLUGIN_PATH="/app/plugins"
 exec /app/bin/screenqueen "$@"
 EOF
     chmod +x "$FB_DIR/files/bin/screenqueen-launch"
+    # Square SVG icon generated directly with clean bounds and width/height 512x512 (no external renderer needed)
     python3 - "$ROOT/resources/screenqueen-mark.svg" "$FB_DIR/files/share/icons/hicolor/scalable/apps/io.github.raillen.screenqueen.svg" <<'PYICON'
 import re, sys
 from pathlib import Path
 t = Path(sys.argv[1]).read_text()
-m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', t)
+m = re.search(r'viewBox="0 0 ([0-9.]+) ([0-9.]+)"', t)
 w, h = float(m.group(1)), float(m.group(2))
 size = max(w, h) * 1.12
 dx, dy = (size - w) / 2.0, (size - h) / 2.0
 d = t.split('d="')[1].split('"')[0]
-Path(sys.argv[2]).write_text(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size:.2f} {size:.2f}" width="512" height="512"><g transform="translate({dx:.2f}, {dy:.2f})"><path fill="#14161b" fill-rule="evenodd" d="{d}"/></g></svg>\n')
+svg = ('<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 ' + f'{size:.2f} {size:.2f}' + '" width="512" height="512">'
+       '<g transform="matrix(1 0 0 1 ' + f'{dx:.2f} {dy:.2f}' + ')">'
+       '<path fill="#14161b" fill-rule="evenodd" d="' + d + '"/></g></svg>\n')
+Path(sys.argv[2]).write_text(svg)
 PYICON
+    if command -v rsvg-convert >/dev/null 2>&1; then
+        mkdir -p "$FB_DIR/files/share/icons/hicolor/512x512/apps"
+        rsvg-convert -w 512 -h 512 "$FB_DIR/files/share/icons/hicolor/scalable/apps/io.github.raillen.screenqueen.svg" -o "$FB_DIR/files/share/icons/hicolor/512x512/apps/io.github.raillen.screenqueen.png"
+        rm -f "$FB_DIR/files/share/icons/hicolor/scalable/apps/io.github.raillen.screenqueen.svg"
+    elif command -v convert >/dev/null 2>&1; then
+        mkdir -p "$FB_DIR/files/share/icons/hicolor/512x512/apps"
+        convert -background none "$FB_DIR/files/share/icons/hicolor/scalable/apps/io.github.raillen.screenqueen.svg" -resize 512x512 "$FB_DIR/files/share/icons/hicolor/512x512/apps/io.github.raillen.screenqueen.png" || true
+        [ -f "$FB_DIR/files/share/icons/hicolor/512x512/apps/io.github.raillen.screenqueen.png" ] && rm -f "$FB_DIR/files/share/icons/hicolor/scalable/apps/io.github.raillen.screenqueen.svg"
+    fi
     make_desktop "$FB_DIR/files/share/applications/io.github.raillen.screenqueen.desktop" "screenqueen-launch window"
     sed -i 's/^Icon=screenqueen$/Icon=io.github.raillen.screenqueen/' "$FB_DIR/files/share/applications/io.github.raillen.screenqueen.desktop"
 

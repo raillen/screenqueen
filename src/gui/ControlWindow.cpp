@@ -786,8 +786,10 @@ void ControlWindow::applyTheme(const QString& themeSetting)
     if (m_settingsPanel != nullptr) {
         m_settingsPanel->applyPreviewTheme(themeSetting);
     }
-    if (auto* folderIcon = findChild<SmallVectorIcon*>(QStringLiteral("controlFolderIcon"))) {
-        folderIcon->setColor(QColor(m_colors.textSecondary));
+    for (QWidget* w : findChildren<QWidget*>(QStringLiteral("controlFolderIcon"))) {
+        if (SmallVectorIcon* icon = dynamic_cast<SmallVectorIcon*>(w)) {
+            icon->setColor(QColor(m_colors.textSecondary));
+        }
     }
 }
 
