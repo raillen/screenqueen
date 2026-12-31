@@ -3,6 +3,7 @@
         <file>screenqueen.svg</file>
         <file>screenqueen.png</file>
         <file>screenqueen-mark.svg</file>
+        <file>screenqueen-mark-white.png</file>
     </qresource>
     <qresource prefix="/i18n">
         <file alias="pt_BR.yaml">../translations/pt_BR.yaml</file>

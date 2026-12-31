@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="brand/screenqueen-logo-dark.png" alt="ScreenQueen" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/screenqueen-logo-white.svg">
+  <img src="brand/screenqueen-logo.svg" alt="ScreenQueen" width="320">
+</picture>
 
 # ScreenQueen
 
@@ -13,8 +16,6 @@ Captura de tela para **niri + Wayland** com seleção interativa em tela cheia, 
 [![CI](https://github.com/raillen/screenqueen/actions/workflows/ci.yml/badge.svg)](https://github.com/raillen/screenqueen/actions/workflows/ci.yml)
 
 <br>
-
-![Banner ScreenQueen](brand/screenqueen-social-banner.png)
 
 ![Janela principal do ScreenQueen — tema escuro](docs/screenshots/captura-escuro.png)
 

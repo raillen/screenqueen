@@ -123,8 +123,19 @@ public:
 protected:
     void paintEvent(QPaintEvent*) override
     {
+        QImage crown(QStringLiteral(":/icons/screenqueen-mark-white.png"));
+        if (crown.isNull()) {
+            return;
+        }
+        QPainter iconPainter(&crown);
+        iconPainter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        iconPainter.fillRect(crown.rect(), m_color);
+        iconPainter.end();
+
         QPainter painter(this);
-        OverlayStyle::paintVectorIcon(painter, QRectF(rect()), OverlayIconKind::ViewfinderBlue, m_color);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.drawImage(QRectF(rect()), crown, QRectF(crown.rect()));
     }
 
 private:
@@ -1444,7 +1455,7 @@ void SettingsTitleBar::setThemeColors(const SettingsThemeColors& colors)
     m_colors = colors;
     m_titleLabel->setStyleSheet(QStringLiteral("color: %1; background: transparent;").arg(colors.textPrimary));
     if (m_appIconWidget != nullptr) {
-        static_cast<AppIconWidget*>(m_appIconWidget)->setColor(QColor(colors.accent));
+        static_cast<AppIconWidget*>(m_appIconWidget)->setColor(QColor(colors.textPrimary));
     }
     static_cast<WindowChromeButton*>(m_minimizeButton)->setThemeColors(colors);
     static_cast<WindowChromeButton*>(m_maximizeButton)->setThemeColors(colors);
