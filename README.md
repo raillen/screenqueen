@@ -117,7 +117,7 @@ Testado nesta máquina:
 Em Ubuntu/Debian, os pacotes usuais são:
 
 ```bash
-sudo apt install cmake ninja-build g++ qt6-base-dev qt6-base-dev-tools grim slurp wl-clipboard libnotify-bin
+sudo apt install cmake ninja-build g++ qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins grim slurp wl-clipboard libnotify-bin
 ```
 
 Em Arch Linux, os pacotes equivalentes são `cmake ninja qt6-base grim slurp wl-clipboard libnotify`.
